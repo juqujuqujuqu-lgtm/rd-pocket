@@ -531,7 +531,10 @@ input[type=range].ios::-moz-range-thumb { width: 2.4rem; height: 1.6rem; border:
   border: 1px solid var(--bar-edge); padding: 1rem 1rem .875rem;
   max-height: calc(100dvh - env(safe-area-inset-top) - var(--navh) - var(--tabh) - env(safe-area-inset-bottom) - 2rem);
   display: flex; flex-direction: column; gap: .75rem;
+  touch-action: none; user-select: none; -webkit-user-select: none; will-change: transform;
 }
+.wn-body { touch-action: pan-y; }
+.wn-grab { width: 2.25rem; height: 5px; border-radius: 3px; background: var(--label-3); margin: -.35rem auto -.25rem; flex: none; }
 .wn-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
 .wn-kicker { font-size: .75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--red); }
 .wn-title { font-size: 1.25rem; font-weight: 700; letter-spacing: -.02em; }

@@ -1585,13 +1585,16 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v18";
+const APP_VERSION = "v19";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
    Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
    ===================================================================== */
 const CHANGELOG = [
+  { v: "v19", date: "29.11.2026", items: [
+    "Neuigkeiten-Banner verschwindet nicht mehr bei leichter Berührung – zum Schließen „Verstanden“, ✕ oder deutlich nach oben wischen",
+  ] },
   { v: "v18", date: "29.11.2026", items: [
     "Neu: Dieses Banner zeigt nach einem Update einmalig, was sich geändert hat",
     "Neuigkeiten lassen sich jederzeit unter Einstellungen → Über erneut anzeigen",
@@ -1622,6 +1625,7 @@ function whatsNew({ force = false } = {}) {
   if (!entries.length) { markSeen(); return; }
   $(".wn-banner")?.remove();
   const el = h(`<div class="wn-banner" role="dialog" aria-label="Neuigkeiten">
+      <div class="wn-grab" aria-hidden="true"></div>
       <div class="wn-head"><div><div class="wn-kicker">Update · ${esc(APP_VERSION)}</div><div class="wn-title">Neuigkeiten</div></div>
         <button class="wn-x" aria-label="Schließen">✕</button></div>
       <div class="wn-body">${entries.map((e) => `
@@ -1637,10 +1641,38 @@ function whatsNew({ force = false } = {}) {
   };
   $(".wn-ok", el).addEventListener("click", close);
   $(".wn-x", el).addEventListener("click", close);
-  // nach oben wischen schließt ebenfalls
-  let y0 = null;
-  el.addEventListener("touchstart", (e) => { y0 = e.touches[0].clientY; }, { passive: true });
-  el.addEventListener("touchmove", (e) => { if (y0 != null && y0 - e.touches[0].clientY > 40) { y0 = null; close(); } }, { passive: true });
+  // Nach oben wegwischen: das Kärtchen folgt dem Finger und schließt nur bei einem deutlichen Wisch
+  // (mind. 1/3 der Höhe oder schneller Schwung). Leichtes Berühren oder kurzes Ziehen federt zurück.
+  let drag = null, back = null;
+  const setY = (y) => { el.style.transform = y ? `translateY(${y}px)` : ""; el.style.opacity = String(Math.max(0.3, 1 + y / (el.offsetHeight * 1.5))); };
+  el.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button") || el._closing) return;
+    const body = $(".wn-body", el);
+    if (body.contains(e.target) && body.scrollHeight > body.clientHeight) return; // Liste scrollen statt wischen
+    back && back.stop();
+    drag = { id: e.pointerId, y0: e.clientY, y: 0, active: false, vt: velocityTracker() };
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dy = e.clientY - drag.y0;
+    if (!drag.active) { if (Math.abs(dy) < 12) return; drag.active = true; try { el.setPointerCapture(e.pointerId); } catch {} }
+    drag.y = dy < 0 ? dy : rubberband(dy, 300, 0.3); // nach unten nur widerwillig
+    drag.vt.add(drag.y); setY(drag.y);
+  });
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = null;
+    if (!d.active) return;
+    const v = d.vt.get();
+    if (d.y < -el.offsetHeight / 3 || (d.y < -30 && v < -900)) {
+      el._closing = true; markSeen(); document.removeEventListener("visibilitychange", onHide);
+      if (reducedMotion()) return el.remove();
+      el.animate([{ transform: `translateY(${d.y}px)`, opacity: el.style.opacity }, { transform: `translateY(${-el.offsetHeight - 40}px)`, opacity: 0 }], { duration: 220, easing: "ease-in" }).onfinish = () => el.remove();
+    } else {
+      back = spring({ from: d.y, to: 0, velocity: v, damping: 0.8, response: 0.35, onUpdate: setY });
+    }
+  };
+  el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
   if (!reducedMotion()) el.animate([{ transform: "translateY(-40px) scale(.96)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 420, easing: "cubic-bezier(.2,.9,.25,1.15)" });
   haptic();
 }
