@@ -1455,7 +1455,8 @@ function openSettings() {
           <div class="section-header">Rückmeldung</div>
           <div class="group"><div class="cell tappable" id="sFeedback"><div class="grow"><div class="t" style="color:var(--blue)">Rückmeldung senden …</div><div class="s">Verbesserungsvorschlag, Fehler oder veraltete Informationen</div></div><span class="chev">›</span></div></div>
           <div class="section-header">Über</div>
-          <div class="group"><div class="cell tappable" id="sNews"><div class="grow"><div class="t" style="color:var(--blue)">Willkommensseite anzeigen</div><div class="s">RD Pocket ${esc(APP_VERSION)}</div></div><span class="chev">›</span></div></div>
+          <div class="group"><div class="cell tappable" id="sWhatsNew"><div class="grow"><div class="t" style="color:var(--blue)">Neuigkeiten anzeigen</div><div class="s">Was sich mit dem letzten Update geändert hat</div></div><span class="chev">›</span></div>
+            <div class="cell tappable" id="sNews"><div class="grow"><div class="t" style="color:var(--blue)">Willkommensseite anzeigen</div><div class="s">RD Pocket ${esc(APP_VERSION)}</div></div><span class="chev">›</span></div></div>
           <div class="section-header">Entwicklung</div>
           <div class="group">
             <label class="cell switch-cell"><div class="grow"><div class="t">Fahrzeit mit Sonderrechten <span class="dev-tag">Entwicklung</span></div>
@@ -1507,6 +1508,7 @@ function openSettings() {
             toast("Übernommen"); draw(); showTab(ui.tab, { animate: false });
           } catch { toast("Keine gültigen RD-Pocket-Daten"); }
         });
+        $("#sWhatsNew", body).addEventListener("click", () => { api.close(); setTimeout(() => whatsNew({ force: true }), 350); });
         $("#sNews", body).addEventListener("click", () => { api.close(); setTimeout(() => welcome({ force: true }), 350); });
         $("#sReset", body).addEventListener("click", async () => {
           if (!(await confirmSheet({ title: "Alles zurücksetzen?", message: "Alle eigenen Nummern, Schlüsselcodes, Kliniken und Einstellungen werden gelöscht. Das lässt sich nicht rückgängig machen.", action: "Alles löschen" }))) return;
@@ -1583,7 +1585,66 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v17";
+const APP_VERSION = "v18";
+
+/* =====================================================================
+   NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
+   Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
+   ===================================================================== */
+const CHANGELOG = [
+  { v: "v18", date: "29.11.2026", items: [
+    "Neu: Dieses Banner zeigt nach einem Update einmalig, was sich geändert hat",
+    "Neuigkeiten lassen sich jederzeit unter Einstellungen → Über erneut anzeigen",
+  ] },
+  { v: "v17", date: "29.11.2026", items: [
+    "„Kinder“ ist jetzt unter Schemata zu finden – die Leiste unten ist aufgeräumter",
+    "Einstellungen → Reiter: nicht benötigte Reiter ausblenden (Tools bleibt immer). Deine Daten bleiben dabei erhalten",
+  ] },
+  { v: "v16", date: "19.11.2026", items: [
+    "Willkommensseite beim ersten Öffnen",
+  ] },
+];
+const verNum = (v) => parseInt(String(v || "").replace(/\D/g, ""), 10) || 0;
+function whatsNew({ force = false } = {}) {
+  const seen = store.get("seenVersion", null);
+  if (!force) {
+    if (seen === APP_VERSION) return;
+    // Erstes Öffnen: Willkommensseite statt Neuigkeiten
+    if (!store.get("welcomeSeen", false)) { store.set("seenVersion", APP_VERSION); return; }
+  }
+  // erst als gelesen merken, wenn geschlossen – oder wenn man die App nach mind. 2 s verlässt
+  const shownAt = Date.now();
+  const markSeen = () => { if (!force) store.set("seenVersion", APP_VERSION); };
+  const onHide = () => { if (document.visibilityState === "hidden" && Date.now() - shownAt > 2000) markSeen(); };
+  document.addEventListener("visibilitychange", onHide);
+  let entries = force ? CHANGELOG.slice(0, 1) : seen == null ? CHANGELOG.slice(0, 2) : CHANGELOG.filter((e) => verNum(e.v) > verNum(seen));
+  entries = entries.slice(0, 3);
+  if (!entries.length) { markSeen(); return; }
+  $(".wn-banner")?.remove();
+  const el = h(`<div class="wn-banner" role="dialog" aria-label="Neuigkeiten">
+      <div class="wn-head"><div><div class="wn-kicker">Update · ${esc(APP_VERSION)}</div><div class="wn-title">Neuigkeiten</div></div>
+        <button class="wn-x" aria-label="Schließen">✕</button></div>
+      <div class="wn-body">${entries.map((e) => `
+        ${entries.length > 1 ? `<div class="wn-ver">${esc(e.v)} · ${esc(e.date)}</div>` : ""}
+        <ul>${e.items.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`).join("")}</div>
+      <button class="btn filled block wn-ok">Verstanden</button></div>`);
+  document.body.append(el);
+  const close = () => {
+    if (el._closing) return; el._closing = true;
+    markSeen(); document.removeEventListener("visibilitychange", onHide);
+    if (reducedMotion()) return el.remove();
+    el.animate([{ transform: "none", opacity: 1 }, { transform: "translateY(-30px) scale(.97)", opacity: 0 }], { duration: 200, easing: "ease-in" }).onfinish = () => el.remove();
+  };
+  $(".wn-ok", el).addEventListener("click", close);
+  $(".wn-x", el).addEventListener("click", close);
+  // nach oben wischen schließt ebenfalls
+  let y0 = null;
+  el.addEventListener("touchstart", (e) => { y0 = e.touches[0].clientY; }, { passive: true });
+  el.addEventListener("touchmove", (e) => { if (y0 != null && y0 - e.touches[0].clientY > 40) { y0 = null; close(); } }, { passive: true });
+  if (!reducedMotion()) el.animate([{ transform: "translateY(-40px) scale(.96)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 420, easing: "cubic-bezier(.2,.9,.25,1.15)" });
+  haptic();
+}
+
 function welcome({ force = false } = {}) {
   if (!force && store.get("welcomeSeen", false)) return;
   if ($(".welcome")) return;
@@ -1692,7 +1753,7 @@ function hospitalSheet(index, refresh) {
    ===================================================================== */
 if (!applyTabVisibility().includes(ui.tab)) ui.tab = "tools";
 showTab(ui.tab, { animate: false });
-setTimeout(() => welcome(), 300);
+setTimeout(() => { whatsNew(); welcome(); }, 300);
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((reg) => {
@@ -1705,7 +1766,7 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
     if (!hadController || reloading) return;
     const go = () => { if (reloading) return; reloading = true; location.reload(); };
     // nicht während einer Reanimation und nicht, solange die Willkommensseite offen ist
-    const busy = () => cpr.running || !!$(".welcome");
+    const busy = () => cpr.running || !!$(".welcome") || !!$(".wn-banner");
     if (!busy()) return go();
     const t = setInterval(() => { if (!busy()) { clearInterval(t); go(); } }, 500);
   });
