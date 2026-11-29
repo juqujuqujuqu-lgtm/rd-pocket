@@ -128,19 +128,20 @@ function onScroll() { navbar.classList.toggle("scrolled", scrollY > 38); }
 addEventListener("scroll", onScroll, { passive: true });
 
 const TABS = ["nummern", "codes", "algo", "tools", "pzc", "schema"];
-const TITLES = { nummern: "Nummern", codes: "Schlüsselcodes", algo: "Algorithmen", tools: "Tools", pzc: "PZC", kinder: "Kinder", schema: "Schemata" };
+const TITLES = { nummern: "Nummern", codes: "Schlüsselcodes", algo: "Algorithmen", tools: "Tools", pzc: "PZC", kinder: "Kinder", schema: "Schemata", etb: "Einsätze" };
 // „Kinder“ ist jetzt ein Bereich in „Schemata“ – alter gespeicherter Reiter wird umgeleitet
 if (ui.tab === "kinder") { ui.tab = "schema"; ui.schemaSeg = "kinder"; store.set("tab", "schema"); }
 /* Reiter ein-/ausblenden (Einstellungen). „Tools“ bleibt immer sichtbar. Daten bleiben beim Ausblenden erhalten. */
 const FIXED_TABS = ["tools"];
-const visibleTabs = () => TABS.filter((t) => FIXED_TABS.includes(t) || !(config.hiddenTabs || []).includes(t));
+// Beta „Einsatztagebuch“: Reiter „Einsätze“ ganz rechts, nur wenn in den Einstellungen aktiviert
+const visibleTabs = () => [...TABS.filter((t) => FIXED_TABS.includes(t) || !(config.hiddenTabs || []).includes(t)), ...(config.etbBeta ? ["etb"] : [])];
 function applyTabVisibility() {
   const vis = visibleTabs();
   $$(".tabbar button").forEach((b) => { b.hidden = !vis.includes(b.dataset.tab); });
   $("#tabbar").style.gridTemplateColumns = `repeat(${vis.length}, 1fr)`;
   return vis;
 }
-const RENDER = { algo: (p) => renderAlgoTab(p) };
+const RENDER = { algo: (p) => renderAlgoTab(p), etb: (p) => renderEtb(p) };
 const settingsBtn = { icon: ICON.gear, aria: "Einstellungen", onClick: () => openSettings() };
 let renderingTab = null;
 function rootNav(extraRight = []) { return { title: TITLES[renderingTab || ui.tab], left: [settingsBtn], right: extraRight }; }
@@ -1457,6 +1458,13 @@ function openSettings() {
           <div class="section-header">Über</div>
           <div class="group"><div class="cell tappable" id="sWhatsNew"><div class="grow"><div class="t" style="color:var(--blue)">Neuigkeiten anzeigen</div><div class="s">Was sich mit dem letzten Update geändert hat</div></div><span class="chev">›</span></div>
             <div class="cell tappable" id="sNews"><div class="grow"><div class="t" style="color:var(--blue)">Willkommensseite anzeigen</div><div class="s">RD Pocket ${esc(APP_VERSION)}</div></div><span class="chev">›</span></div></div>
+          <div class="section-header">Beta</div>
+          <div class="group">
+            <label class="cell switch-cell"><div class="grow"><div class="t">Einsatztagebuch <span class="dev-tag">Beta</span></div>
+              <div class="s">Dienste und Einsätze festhalten, Highlights und Statistik. Zeigt rechts unten den Reiter „Einsätze“.</div></div>
+              <input type="checkbox" class="ios-switch" id="sEtb" ${config.etbBeta ? "checked" : ""}></label>
+          </div>
+          <p class="section-footer">Noch in Erprobung. Die Daten bleiben nur auf diesem Gerät – bitte regelmäßig ein Backup speichern (im Reiter über ⋯). Ausschalten blendet den Reiter nur aus, die Einträge bleiben erhalten.</p>
           <div class="section-header">Entwicklung</div>
           <div class="group">
             <label class="cell switch-cell"><div class="grow"><div class="t">Fahrzeit mit Sonderrechten <span class="dev-tag">Entwicklung</span></div>
@@ -1470,6 +1478,12 @@ function openSettings() {
         const ts = segmented([["auto", "Automatisch"], ["dark", "Dunkel"], ["light", "Hell"]], config.theme, (k) => { config.theme = k; store.set("config", config); applyTheme(); });
         ts.style.margin = "0"; $("#sTheme", body).append(ts);
         $("#sFeedback", body).addEventListener("click", feedbackSheet);
+        $("#sEtb", body).addEventListener("change", (e) => {
+          config.etbBeta = e.target.checked; store.set("config", config); haptic();
+          const vis = applyTabVisibility();
+          if (config.etbBeta) { try { navigator.storage?.persist?.(); } catch {} toast("Reiter „Einsätze“ ist jetzt rechts unten"); }
+          else if (!vis.includes(ui.tab)) showTab("tools", { animate: false });
+        });
         $$("[data-tabsw]", body).forEach((sw) => sw.addEventListener("change", () => {
           const t = sw.dataset.tabsw, hidden = new Set(config.hiddenTabs || []);
           sw.checked ? hidden.delete(t) : hidden.add(t);
@@ -1585,13 +1599,17 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v19";
+const APP_VERSION = "v20";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
    Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
    ===================================================================== */
 const CHANGELOG = [
+  { v: "v20", date: "29.11.2026", items: [
+    "Beta: Einsatztagebuch – Dienste und Einsätze festhalten, Highlights markieren, eigene Statistik. Einschalten unter Einstellungen → Beta, dann erscheint rechts unten der Reiter „Einsätze“",
+    "Die Daten bleiben nur auf diesem Gerät – Backup über ⋯ im Reiter „Einsätze“",
+  ] },
   { v: "v19", date: "29.11.2026", items: [
     "Neuigkeiten-Banner verschwindet nicht mehr bei leichter Berührung – zum Schließen „Verstanden“, ✕ oder deutlich nach oben wischen",
   ] },
