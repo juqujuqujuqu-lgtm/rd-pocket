@@ -127,8 +127,19 @@ function setNav(cfg = {}) {
 function onScroll() { navbar.classList.toggle("scrolled", scrollY > 38); }
 addEventListener("scroll", onScroll, { passive: true });
 
-const TABS = ["nummern", "codes", "algo", "tools", "pzc", "kinder", "schema"];
+const TABS = ["nummern", "codes", "algo", "tools", "pzc", "schema"];
 const TITLES = { nummern: "Nummern", codes: "Schlüsselcodes", algo: "Algorithmen", tools: "Tools", pzc: "PZC", kinder: "Kinder", schema: "Schemata" };
+// „Kinder“ ist jetzt ein Bereich in „Schemata“ – alter gespeicherter Reiter wird umgeleitet
+if (ui.tab === "kinder") { ui.tab = "schema"; ui.schemaSeg = "kinder"; store.set("tab", "schema"); }
+/* Reiter ein-/ausblenden (Einstellungen). „Tools“ bleibt immer sichtbar. Daten bleiben beim Ausblenden erhalten. */
+const FIXED_TABS = ["tools"];
+const visibleTabs = () => TABS.filter((t) => FIXED_TABS.includes(t) || !(config.hiddenTabs || []).includes(t));
+function applyTabVisibility() {
+  const vis = visibleTabs();
+  $$(".tabbar button").forEach((b) => { b.hidden = !vis.includes(b.dataset.tab); });
+  $("#tabbar").style.gridTemplateColumns = `repeat(${vis.length}, 1fr)`;
+  return vis;
+}
 const RENDER = { algo: (p) => renderAlgoTab(p) };
 const settingsBtn = { icon: ICON.gear, aria: "Einstellungen", onClick: () => openSettings() };
 let renderingTab = null;
@@ -169,9 +180,9 @@ function pagerReset() {
 function pagerNeighbor(dir) {
   if (pager.nb && pager.dir === dir) return true;
   pagerRemoveNeighbor();
-  const idx = TABS.indexOf(ui.tab) + dir;
-  if (idx < 0 || idx >= TABS.length) return false;
-  const tab = TABS[idx], nb = h(`<div class="page pager-nb"></div>`);
+  const vis = visibleTabs(), idx = vis.indexOf(ui.tab) + dir;
+  if (idx < 0 || idx >= vis.length) return false;
+  const tab = vis[idx], nb = h(`<div class="page pager-nb"></div>`);
   pagerLayer.appendChild(nb);
   navCapture = {}; renderingTab = tab;
   try { RENDER[tab](nb); } finally { nb._nav = navCapture.cfg; nb._tab = tab; navCapture = null; renderingTab = null; }
@@ -1334,6 +1345,10 @@ RENDER.schema = (p) => {
   p.innerHTML = `<h1 class="large-title">Schemata</h1>`;
   const body = h(`<div></div>`);
   const draw = (b) => {
+    if (ui.schemaSeg === "kinder") { // Kinder-Bereich (früher eigener Reiter)
+      RENDER.kinder(b); $("h1.large-title", b)?.remove();
+      return;
+    }
     b.innerHTML = ui.schemaSeg === "schemata"
       ? `<div class="group">${SCHEMES.map((s) => `<div class="cell tappable" data-s="${s.id}"><div class="letter sm">${esc(s.abbr || s.title.replace(/[^A-Za-z0-9]/g, "").slice(0, 5))}</div><div class="grow"><div class="t">${esc(s.title)}</div><div class="s">${esc(s.sub)}</div></div><span class="chev">›</span></div>`).join("")}</div>`
       : `<div class="group">${CALCS.map((c) => `<div class="cell tappable" data-c="${c.id}"><div class="grow"><div class="t">${esc(c.title)}</div><div class="s">${esc(c.sub)}</div></div><span class="chev">›</span></div>`).join("")}</div>`;
@@ -1346,7 +1361,7 @@ RENDER.schema = (p) => {
       pushPage((pg) => renderCalc(pg, c), detailNav(c.title, "Rechner"));
     }));
   };
-  p.append(segmented([["schemata", "Schemata"], ["rechner", "Rechner"]], ui.schemaSeg, (k) => { ui.schemaSeg = k; swapBody(body, draw); }), body);
+  p.append(segmented([["schemata", "Schemata"], ["rechner", "Rechner"], ["kinder", "Kinder"]], ui.schemaSeg, (k) => { ui.schemaSeg = k; swapBody(body, draw); }), body);
   draw(body);
 };
 
@@ -1419,6 +1434,14 @@ function openSettings() {
           <p class="section-footer">Wird beim Öffnen von IVENA vorausgewählt.</p>
           <div class="section-header">Darstellung</div>
           <div id="sTheme"></div>
+          <div class="section-header">Reiter</div>
+          <div class="group">${TABS.map((t) => {
+            const fixed = FIXED_TABS.includes(t), on = fixed || !(config.hiddenTabs || []).includes(t);
+            const sub = { nummern: "Telefonnummern", codes: "Schlüsselcodes", algo: "Hessenalgorithmen", tools: "Puls/AF, CPR-Metronom – immer sichtbar", pzc: "PZC, IVENA und Kliniken", schema: "Schemata, Rechner und Kinder" }[t];
+            return `<label class="cell switch-cell"><div class="grow"><div class="t">${esc(TITLES[t])}</div><div class="s">${esc(sub)}</div></div>
+              <input type="checkbox" class="ios-switch" data-tabsw="${t}" ${on ? "checked" : ""} ${fixed ? "disabled" : ""}></label>`;
+          }).join("")}</div>
+          <p class="section-footer">Ausgeblendete Reiter verschwinden nur aus der Leiste – deine Daten darin bleiben gespeichert und sind nach dem Einblenden wieder da.</p>
           <div class="section-header">Kliniken für Navigation</div>
           <div class="group" id="sHosp">${hospitals.map((x, i) => `<div class="cell tappable" data-h="${i}"><div class="grow"><div class="t">${esc(x.name || "Ohne Namen")}</div><div class="s">${esc(x.city)}</div></div><span class="chev">›</span></div>`).join("")}
             <div class="cell tappable" data-h="new"><div class="grow t" style="color:var(--blue)">Klinik hinzufügen …</div></div></div>
@@ -1446,6 +1469,13 @@ function openSettings() {
         const ts = segmented([["auto", "Automatisch"], ["dark", "Dunkel"], ["light", "Hell"]], config.theme, (k) => { config.theme = k; store.set("config", config); applyTheme(); });
         ts.style.margin = "0"; $("#sTheme", body).append(ts);
         $("#sFeedback", body).addEventListener("click", feedbackSheet);
+        $$("[data-tabsw]", body).forEach((sw) => sw.addEventListener("change", () => {
+          const t = sw.dataset.tabsw, hidden = new Set(config.hiddenTabs || []);
+          sw.checked ? hidden.delete(t) : hidden.add(t);
+          config.hiddenTabs = TABS.filter((x) => hidden.has(x)); store.set("config", config); haptic();
+          const vis = applyTabVisibility();
+          if (!vis.includes(ui.tab)) showTab("tools", { animate: false });
+        }));
         $("#sSosi", body).addEventListener("change", (e) => {
           config.devSosi = e.target.checked; store.set("config", config); lastSosi = null; draw();
           if (ui.tab === "pzc") showTab("pzc", { animate: false });
@@ -1553,7 +1583,7 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v16";
+const APP_VERSION = "v17";
 function welcome({ force = false } = {}) {
   if (!force && store.get("welcomeSeen", false)) return;
   if ($(".welcome")) return;
@@ -1660,6 +1690,7 @@ function hospitalSheet(index, refresh) {
 /* =====================================================================
    Start
    ===================================================================== */
+if (!applyTabVisibility().includes(ui.tab)) ui.tab = "tools";
 showTab(ui.tab, { animate: false });
 setTimeout(() => welcome(), 300);
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
