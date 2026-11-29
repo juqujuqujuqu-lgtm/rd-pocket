@@ -1,6 +1,6 @@
 // Offline-Cache für RD Pocket. Version erhöhen, wenn Dateien geändert werden.
-const CACHE = "rdpocket-v16";
-const FILES = ["./", "index.html", "styles.css", "app.js", "data.js", "algos-k.js", "algos-m.js", "algos-v.js", "algo.js", "signals.js", "sosi.js",
+const CACHE = "rdpocket-v17";
+const FILES = ["./", "index.html", "styles.css", "app.js", "data.js", "algos-k.js", "algos-m.js", "algos-v.js", "algo.js", "signals.js", "sosi.js", "einsaetze.js",
   "manifest.webmanifest", "icon-180.png", "icon-512.png"];
 // Originalseiten (orig/*.jpg) werden beim ersten Ansehen bzw. über „offline speichern“ in den Cache gelegt.
 

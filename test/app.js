@@ -1599,13 +1599,16 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v23";
+const APP_VERSION = "v24";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
    Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
    ===================================================================== */
 const CHANGELOG = [
+  { v: "v24", date: "29.11.2026", items: [
+    "Wer mehrere Updates verpasst hat, bekommt die Neuigkeiten jetzt in einem einzigen Banner zusammengefasst",
+  ] },
   { v: "v23", date: "29.11.2026", items: [
     "Einsatztagebuch im neuen Design: Jahresübersicht mit Wochenraster, Kalender-Kacheln bei den Diensten, Monatsdiagramm in der Auswertung und „Gemerkt“ statt Sternen",
   ] },
@@ -1647,17 +1650,19 @@ function whatsNew({ force = false } = {}) {
   const markSeen = () => { if (!force) store.set("seenVersion", APP_VERSION); };
   const onHide = () => { if (document.visibilityState === "hidden" && Date.now() - shownAt > 2000) markSeen(); };
   document.addEventListener("visibilitychange", onHide);
-  let entries = force ? CHANGELOG.slice(0, 1) : seen == null ? CHANGELOG.slice(0, 2) : CHANGELOG.filter((e) => verNum(e.v) > verNum(seen));
-  entries = entries.slice(0, 3);
-  if (!entries.length) { markSeen(); return; }
-  $(".wn-banner")?.remove();
+  // Alle verpassten Versionen (z. B. v16 und v17) werden zu EINEM Banner zusammengefasst – nie mehrere übereinander
+  const entries = force ? CHANGELOG.slice(0, 1) : seen == null ? CHANGELOG.slice(0, 2) : CHANGELOG.filter((e) => verNum(e.v) > verNum(seen));
+  const items = [...new Set(entries.flatMap((e) => e.items))];
+  if (!items.length) { markSeen(); return; }
+  const vers = entries.map((e) => e.v).sort((a, b) => verNum(a) - verNum(b));
+  const kicker = vers.length > 1 ? `Updates ${vers[0]} – ${vers[vers.length - 1]}` : `Update · ${APP_VERSION}`;
+  $$(".wn-banner").forEach((b) => b.remove());
   const el = h(`<div class="wn-banner" role="dialog" aria-label="Neuigkeiten">
       <div class="wn-grab" aria-hidden="true"></div>
-      <div class="wn-head"><div><div class="wn-kicker">Update · ${esc(APP_VERSION)}</div><div class="wn-title">Neuigkeiten</div></div>
+      <div class="wn-head"><div><div class="wn-kicker">${esc(kicker)}</div><div class="wn-title">Neuigkeiten</div></div>
         <button class="wn-x" aria-label="Schließen">✕</button></div>
-      <div class="wn-body">${entries.map((e) => `
-        ${entries.length > 1 ? `<div class="wn-ver">${esc(e.v)} · ${esc(e.date)}</div>` : ""}
-        <ul>${e.items.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`).join("")}</div>
+      <div class="wn-body">${vers.length > 1 ? `<div class="wn-ver">Alles seit deinem letzten Öffnen</div>` : ""}
+        <ul>${items.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>
       <button class="btn filled block wn-ok">Verstanden</button></div>`);
   document.body.append(el);
   const close = () => {
