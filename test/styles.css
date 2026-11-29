@@ -599,6 +599,12 @@ input[type=range].ios::-moz-range-thumb { width: 2.4rem; height: 1.6rem; border:
 .et-presets .chip { font-size: .875rem; font-variant-numeric: tabular-nums; color: var(--label); }
 .et-note { min-height: 6rem; }
 .et-count { text-align: right; font-size: .75rem; color: var(--label-2); margin: .25rem .4rem 0; font-variant-numeric: tabular-nums; }
+.et-csv-sum { background: color-mix(in srgb, var(--green) 14%, var(--cell)); border-radius: var(--radius); padding: .7rem 1rem; font-size: .9375rem; }
+.et-csv-sum.bad { background: var(--red-soft); }
+.et-csv-sum span { color: var(--label-2); font-size: .8125rem; }
+.et-map label { width: auto; flex: 1; font-size: .9375rem; }
+.et-map select { flex: 0 1 45%; font-size: .9375rem; }
+.et-csv-val { max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; }
 .et-del { flex: none; width: 1.6rem; height: 1.6rem; border-radius: 50%; border: 0; background: var(--red); color: #fff; font-weight: 800; font-size: 1.1rem; line-height: 1; display: grid; place-items: center; }
 
 /* ============ Accessibility ============ */

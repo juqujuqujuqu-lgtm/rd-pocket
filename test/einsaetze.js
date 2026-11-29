@@ -503,8 +503,12 @@ function etSettingsPage(p) {
       </div>
       <p class="section-footer">Die Daten liegen nur in dieser App auf diesem Gerät. Speichere regelmäßig ein Backup, z. B. in „Dateien“ oder iCloud Drive – bei einem Gerätewechsel oder gelöschten Website-Daten ist es sonst weg.</p>
       <input type="file" id="etFile" accept=".json,application/json" hidden>
-      <div class="section-header">Export</div>
-      <div class="group"><div class="cell tappable" id="etCSV"><div class="grow"><div class="t" style="color:var(--blue)">Als Tabelle exportieren (CSV)</div><div class="s">Für Excel oder Numbers – ein Einsatz pro Zeile</div></div></div></div>
+      <div class="section-header">Tabelle (CSV)</div>
+      <div class="group">
+        <div class="cell tappable" id="etCSVIn"><div class="grow"><div class="t" style="color:var(--blue)">Aus CSV importieren …</div><div class="s">z. B. aus Excel, Numbers oder einer anderen App – Spalten werden zugeordnet</div></div></div>
+        <div class="cell tappable" id="etCSV"><div class="grow"><div class="t" style="color:var(--blue)">Als Tabelle exportieren (CSV)</div><div class="s">Für Excel oder Numbers – ein Einsatz pro Zeile</div></div></div>
+      </div>
+      <input type="file" id="etCsvFile" accept=".csv,.txt,text/csv,text/plain" hidden>
       <div class="section-header">Erfassung</div>
       <div class="group">
         <label class="cell switch-cell"><div class="grow"><div class="t">Trinkgeld erfassen</div><div class="s">Feld beim Einsatz und Auswertung in der Statistik</div></div><input type="checkbox" class="ios-switch" id="etTips" ${s.tips ? "checked" : ""}></label>
@@ -526,6 +530,8 @@ function etSettingsPage(p) {
       if (txt) etBackupRestore(txt);
     });
     $("#etCSV", p).addEventListener("click", etExportCSV);
+    $("#etCSVIn", p).addEventListener("click", () => $("#etCsvFile", p).click());
+    $("#etCsvFile", p).addEventListener("change", async (e) => { const file = e.target.files[0]; e.target.value = ""; if (file) etCsvImportSheet(await etReadText(file), file.name); });
     $("#etTips", p).addEventListener("change", (e) => { ETB.d.settings.tips = e.target.checked; ETB.save(); });
     $("#etSug", p).addEventListener("click", () => pushPage(etSuggestPage, detailNav("Vorschläge", "Zurück")));
     $("#etWipe", p).addEventListener("click", async () => {
@@ -591,6 +597,155 @@ function etExportCSV() {
     ms.forEach((m) => rows.push([...base, m.keyword, m.emergency ? "Notfall" : "KT", m.highlight ? "ja" : "", m.tipCents ? (m.tipCents / 100).toFixed(2).replace(".", ",") : "", m.tipCents ? (m.tipMode === "total" ? "gesamt" : "pro Person") : "", m.note, s.note]));
   });
   etSaveFile(`RD-Pocket-Einsaetze-${etIsoDay(new Date())}.csv`, "\ufeff" + rows.map((r) => r.map(q).join(";")).join("\r\n"), "text/csv");
+}
+
+/* =====================================================================
+   CSV-IMPORT – beliebige Tabellen, Spalten werden erkannt und zugeordnet
+   Eine Zeile = ein Einsatz (oder ein Dienst ohne Einsatz). Zeilen mit gleichem
+   Beginn/Ende/Ort/Einsatzmittel werden zu einem Dienst zusammengefasst.
+   ===================================================================== */
+async function etReadText(file) {
+  const buf = await file.arrayBuffer();
+  let txt = new TextDecoder("utf-8").decode(buf);
+  if (txt.includes("\ufffd")) txt = new TextDecoder("windows-1252").decode(buf); // Excel speichert oft ANSI
+  return txt.replace(/^\ufeff/, "");
+}
+function etParseCsv(text) {
+  const first = text.split(/\r?\n/).find((l) => l.trim()) || "";
+  const delim = [";", ",", "\t"].map((d) => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; continue; }
+    if (c === '"') q = true;
+    else if (c === delim) { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.map((r) => r.map((x) => x.trim())).filter((r) => r.some(Boolean));
+}
+/* Zielfelder und erkannte Spaltennamen (klein, ohne Sonderzeichen) */
+const ET_CSV_FIELDS = [
+  ["start", "Dienstbeginn (Datum + Uhrzeit)", ["dienstbeginn", "beginn", "start", "startat", "von", "shiftstart", "begin"]],
+  ["end", "Dienstende (Datum + Uhrzeit)", ["dienstende", "ende", "end", "endat", "bis", "shiftend"]],
+  ["date", "Datum (falls Uhrzeit getrennt)", ["datum", "date", "tag", "dienstdatum"]],
+  ["location", "Ort / Wache", ["ort", "standort", "wache", "location", "place"]],
+  ["unit", "Einsatzmittel / Fahrzeug", ["einsatzmittel", "fahrzeug", "unit", "vehicle", "rufname", "schicht", "funkrufname"]],
+  ["colleagues", "Kollegen", ["kollegen", "kollege", "kolleginnen", "colleagues", "colleague", "team", "besatzung", "partner"]],
+  ["keyword", "Einsatzstichwort", ["stichwort", "einsatzstichwort", "keyword", "einsatz", "mission", "einsatzart"]],
+  ["emergency", "Art (Notfall / KT)", ["art", "typ", "type", "notfall", "emergency", "isemergency", "blaulicht"]],
+  ["highlight", "Highlight", ["highlight", "favorit", "stern", "ishighlight"]],
+  ["tip", "Trinkgeld (€)", ["trinkgeld", "trinkgeldeur", "tip", "tips", "tipamount"]],
+  ["tipMode", "Trinkgeld-Art", ["trinkgeldart", "tipmode"]],
+  ["note", "Notiz Einsatz", ["notizeinsatz", "notiz", "note", "bemerkung", "missionnote"]],
+  ["shiftNote", "Notiz Dienst", ["notizdienst", "dienstnotiz", "shiftnote"]],
+];
+const etKey = (s) => String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").replace(/[^a-z0-9]/g, "");
+function etGuessMap(head) {
+  const keys = head.map(etKey), used = new Set(), map = {};
+  for (const [f, , names] of ET_CSV_FIELDS) {
+    let i = keys.findIndex((k, j) => !used.has(j) && names.includes(k));
+    if (i < 0) i = keys.findIndex((k, j) => !used.has(j) && names.some((n) => n.length > 3 && k.startsWith(n)));
+    if (i >= 0) { map[f] = i; used.add(i); }
+  }
+  return map;
+}
+/* Datum/Uhrzeit in „YYYY-MM-DDTHH:MM“ – versteht 2026-11-29 18:00, 29.11.2026 18:00, 29.11.26, ISO mit Z */
+function etParseDT(s, fallbackDate) {
+  s = String(s || "").trim(); if (!s) return null;
+  if (/T\d|Z$|[+-]\d\d:\d\d$/.test(s) && !isNaN(Date.parse(s)) && /\d{4}-\d\d-\d\d/.test(s)) {
+    const d = new Date(s); if (/Z$|[+-]\d\d:\d\d$/.test(s)) return `${etIsoDay(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+  let m, date = null, time = null;
+  if ((m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/))) date = [m[1], m[2], m[3]];
+  else if ((m = s.match(/(\d{1,2})\.(\d{1,2})\.(\d{2,4})/))) date = [m[3].length === 2 ? "20" + m[3] : m[3], m[2], m[1]];
+  else if ((m = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/))) date = [m[3], m[1], m[2]];
+  const rest = m ? s.replace(m[0], "") : s;
+  const t = rest.match(/(\d{1,2})[:.](\d{2})/);
+  if (t) time = [t[1], t[2]];
+  if (!date && fallbackDate) date = fallbackDate.split("-");
+  if (!date) return null;
+  const [y, mo, d] = date.map(Number);
+  if (!y || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const [H, M] = time ? time.map(Number) : [0, 0];
+  if (H > 23 || M > 59) return null;
+  return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}T${String(H).padStart(2, "0")}:${String(M).padStart(2, "0")}`;
+}
+const etTruthy = (v) => /^(ja|j|yes|y|true|wahr|1|x|✓|★|notfall|nf|blaulicht|emergency)$/i.test(String(v).trim());
+/* Zeilen → Dienste/Einsätze (noch nicht gespeichert) */
+function etCsvBuild(rows, map) {
+  const get = (r, f) => (map[f] != null ? r[map[f]] ?? "" : "");
+  const shifts = new Map(), missions = [], skipped = [];
+  rows.forEach((r, idx) => {
+    const dateOnly = get(r, "date") ? etParseDT(get(r, "date"))?.slice(0, 10) : null;
+    let start = etParseDT(get(r, "start"), dateOnly), end = etParseDT(get(r, "end"), dateOnly || start?.slice(0, 10));
+    if (!start) { skipped.push(idx + 2); return; }
+    if (!end) { const d = etDate(start); d.setHours(d.getHours() + 12); end = `${etIsoDay(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; }
+    if (etDate(end) <= etDate(start)) { const d = etDate(end); d.setDate(d.getDate() + 1); end = `${etIsoDay(d)}T${end.slice(11)}`; } // über Mitternacht
+    const location = get(r, "location"), unit = get(r, "unit");
+    const key = [start, end, location, unit].join("|");
+    if (!shifts.has(key)) shifts.set(key, { start, end, location, unit, colleagues: get(r, "colleagues").split(/[,;|/]|\s+und\s+|\s*&\s*/).map((x) => x.trim()).filter(Boolean), note: get(r, "shiftNote") });
+    const kw = get(r, "keyword");
+    if (kw) {
+      const tipRaw = get(r, "tip").replace(/[^\d,.-]/g, ""), tip = tipRaw ? Math.round(parseFloat(tipRaw.replace(/\.(?=\d{3}\b)/g, "").replace(",", ".")) * 100) || 0 : 0;
+      const artRaw = get(r, "emergency"), emergency = /^(kt|krankentransport|ktw|nein|no|false|0)$/i.test(artRaw.trim()) ? false : etTruthy(artRaw);
+      missions.push({ key, keyword: kw, emergency, highlight: etTruthy(get(r, "highlight")), tipCents: tip, tipMode: /gesamt|total/i.test(get(r, "tipMode")) ? "total" : "perColleague", note: get(r, "note") });
+    }
+  });
+  return { shifts, missions, skipped };
+}
+function etCsvImportSheet(text, name) {
+  const all = etParseCsv(text);
+  if (all.length < 2) return toast("Die Datei enthält keine Tabelle mit Kopfzeile und Daten");
+  const head = all[0], rows = all.slice(1), map = etGuessMap(head);
+  openSheet({
+    title: "CSV importieren", confirmLabel: "Importieren",
+    onConfirm: () => {
+      const b = etCsvBuild(rows, map);
+      if (!b.shifts.size) { toast("Keine Zeile mit gültigem Dienstbeginn gefunden"); return false; }
+      const res = etCsvApply(b);
+      toast(`${res.newShifts} Dienste und ${res.newMissions} Einsätze importiert`);
+    },
+    build: (body) => {
+      const draw = () => {
+        const b = etCsvBuild(rows, map);
+        const sample = rows[0] || [];
+        body.innerHTML = `<p class="section-footer" style="margin:.25rem .25rem .75rem">${esc(name)} · ${rows.length} Zeilen · ${head.length} Spalten</p>
+          <div class="et-csv-sum ${b.shifts.size ? "" : "bad"}"><b>${b.shifts.size}</b> Dienste · <b>${b.missions.length}</b> Einsätze${b.skipped.length ? ` · <span>${b.skipped.length} Zeilen ohne erkennbaren Beginn werden übersprungen</span>` : ""}</div>
+          <div class="section-header">Spalten zuordnen</div>
+          <div class="group">${ET_CSV_FIELDS.map(([f, label]) => `<div class="field et-map"><label>${esc(label)}</label><select data-f="${f}"><option value="">– nicht vorhanden –</option>${head.map((hd, i) => `<option value="${i}" ${map[f] === i ? "selected" : ""}>${esc(hd || `Spalte ${i + 1}`)}</option>`).join("")}</select></div>`).join("")}</div>
+          <p class="section-footer">Pflicht ist nur der Dienstbeginn. Gleiche Dienste (gleicher Beginn, Ende, Ort, Einsatzmittel) werden zusammengefasst, schon vorhandene Dienste und Einsätze nicht doppelt angelegt. Fehlt das Ende, werden 12 h angenommen.</p>
+          ${sample.length ? `<div class="section-header">Erste Zeile</div><div class="group">${head.map((hd, i) => `<div class="cell"><span class="grow s" style="margin:0">${esc(hd || `Spalte ${i + 1}`)}</span><span class="val et-csv-val">${esc(sample[i] || "–")}</span></div>`).join("")}</div>` : ""}`;
+        $$("[data-f]", body).forEach((s) => s.addEventListener("change", () => { const v = s.value; if (v === "") delete map[s.dataset.f]; else map[s.dataset.f] = +v; draw(); }));
+      };
+      draw();
+    },
+  });
+}
+/* Zusammenführen mit vorhandenen Daten, ohne Dubletten */
+function etCsvApply(b) {
+  const d = ETB.load(), now = new Date().toISOString(), byKey = new Map();
+  let newShifts = 0, newMissions = 0;
+  for (const [key, s] of b.shifts) {
+    let ex = d.shifts.find((x) => x.start === s.start && x.end === s.end && (x.location || "") === s.location && (x.unit || "") === s.unit);
+    if (!ex) { ex = { ...s, note: (s.note || "").slice(0, 500), id: ETB.uid(), created: now, updated: now }; d.shifts.push(ex); newShifts++; }
+    else ex.colleagues = [...new Set([...(ex.colleagues || []), ...s.colleagues])];
+    byKey.set(key, ex.id);
+  }
+  // Dubletten: gleiche Einsätze im selben Dienst nur so oft anlegen, wie sie in der Datei öfter vorkommen als schon vorhanden
+  const sig = (x) => [x.keyword, !!x.emergency, x.note || "", x.tipCents || 0].join("|");
+  const have = new Map();
+  d.missions.forEach((x) => { const k = x.shiftId + "#" + sig(x); have.set(k, (have.get(k) || 0) + 1); });
+  for (const m of b.missions) {
+    const shiftId = byKey.get(m.key), existing = d.missions.filter((x) => x.shiftId === shiftId), hk = shiftId + "#" + sig(m);
+    if ((have.get(hk) || 0) > 0) { have.set(hk, have.get(hk) - 1); continue; }
+    const { key, ...rest } = m;
+    d.missions.push({ ...rest, note: (rest.note || "").slice(0, 500), shiftId, id: ETB.uid(), order: existing.length, created: now, updated: now });
+    newMissions++;
+  }
+  ETB.save();
+  return { newShifts, newMissions };
 }
 
 /* Vorschläge verwalten */

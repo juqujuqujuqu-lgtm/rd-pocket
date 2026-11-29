@@ -1599,13 +1599,16 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v20";
+const APP_VERSION = "v21";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
    Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
    ===================================================================== */
 const CHANGELOG = [
+  { v: "v21", date: "29.11.2026", items: [
+    "Einsatztagebuch: Dienste und Einsätze aus einer CSV-Tabelle importieren (⋯ → „Aus CSV importieren“). Spalten werden automatisch erkannt und lassen sich zuordnen",
+  ] },
   { v: "v20", date: "29.11.2026", items: [
     "Beta: Einsatztagebuch – Dienste und Einsätze festhalten, Highlights markieren, eigene Statistik. Einschalten unter Einstellungen → Beta, dann erscheint rechts unten der Reiter „Einsätze“",
     "Die Daten bleiben nur auf diesem Gerät – Backup über ⋯ im Reiter „Einsätze“",
