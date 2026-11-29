@@ -1599,13 +1599,16 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v22";
+const APP_VERSION = "v23";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
    Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
    ===================================================================== */
 const CHANGELOG = [
+  { v: "v23", date: "29.11.2026", items: [
+    "Einsatztagebuch im neuen Design: Jahresübersicht mit Wochenraster, Kalender-Kacheln bei den Diensten, Monatsdiagramm in der Auswertung und „Gemerkt“ statt Sternen",
+  ] },
   { v: "v22", date: "29.11.2026", items: [
     "Einsatztagebuch: Henri-Export direkt importieren – die ZIP-Datei aus Henri (oder deren JSON) unter ⋯ → „Henri-Export importieren“",
   ] },
