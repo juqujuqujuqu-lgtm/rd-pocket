@@ -98,6 +98,8 @@ a { color: inherit; }
   background: var(--bar); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
   border-top: .5px solid var(--bar-edge);
 }
+.tabbar button[hidden] { display: none; }
+.ios-switch:disabled { opacity: .5; }
 .tabbar button { background: none; border: 0; color: var(--label-2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: .625rem; font-weight: 500; letter-spacing: .01em; }
 .tabbar svg { width: 1.6rem; height: 1.6rem; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; transition: transform .12s ease-out; }
 .tabbar button:active svg { transform: scale(.86); transition: none; }
