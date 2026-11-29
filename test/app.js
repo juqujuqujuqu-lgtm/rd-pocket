@@ -1599,13 +1599,16 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v21";
+const APP_VERSION = "v22";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
    Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
    ===================================================================== */
 const CHANGELOG = [
+  { v: "v22", date: "29.11.2026", items: [
+    "Einsatztagebuch: Henri-Export direkt importieren – die ZIP-Datei aus Henri (oder deren JSON) unter ⋯ → „Henri-Export importieren“",
+  ] },
   { v: "v21", date: "29.11.2026", items: [
     "Einsatztagebuch: Dienste und Einsätze aus einer CSV-Tabelle importieren (⋯ → „Aus CSV importieren“). Spalten werden automatisch erkannt und lassen sich zuordnen",
   ] },

@@ -503,6 +503,9 @@ function etSettingsPage(p) {
       </div>
       <p class="section-footer">Die Daten liegen nur in dieser App auf diesem Gerät. Speichere regelmäßig ein Backup, z. B. in „Dateien“ oder iCloud Drive – bei einem Gerätewechsel oder gelöschten Website-Daten ist es sonst weg.</p>
       <input type="file" id="etFile" accept=".json,application/json" hidden>
+      <div class="section-header">Aus Henri übernehmen</div>
+      <div class="group"><div class="cell tappable" id="etHenri"><div class="grow"><div class="t" style="color:var(--blue)">Henri-Export importieren …</div><div class="s">Die ZIP-Datei aus Henri (Einstellungen → Exportieren) oder deren JSON</div></div></div></div>
+      <input type="file" id="etHenriFile" accept=".zip,.json,application/zip,application/json" hidden>
       <div class="section-header">Tabelle (CSV)</div>
       <div class="group">
         <div class="cell tappable" id="etCSVIn"><div class="grow"><div class="t" style="color:var(--blue)">Aus CSV importieren …</div><div class="s">z. B. aus Excel, Numbers oder einer anderen App – Spalten werden zugeordnet</div></div></div>
@@ -530,6 +533,12 @@ function etSettingsPage(p) {
       if (txt) etBackupRestore(txt);
     });
     $("#etCSV", p).addEventListener("click", etExportCSV);
+    $("#etHenri", p).addEventListener("click", () => $("#etHenriFile", p).click());
+    $("#etHenriFile", p).addEventListener("change", async (e) => {
+      const file = e.target.files[0]; e.target.value = ""; if (!file) return;
+      try { etHenriImportSheet(await etHenriRead(file), file.name); }
+      catch (err) { console.error(err); toast(err.message || "Datei konnte nicht gelesen werden"); }
+    });
     $("#etCSVIn", p).addEventListener("click", () => $("#etCsvFile", p).click());
     $("#etCsvFile", p).addEventListener("change", async (e) => { const file = e.target.files[0]; e.target.value = ""; if (file) etCsvImportSheet(await etReadText(file), file.name); });
     $("#etTips", p).addEventListener("change", (e) => { ETB.d.settings.tips = e.target.checked; ETB.save(); });
@@ -746,6 +755,140 @@ function etCsvApply(b) {
   }
   ETB.save();
   return { newShifts, newMissions };
+}
+
+/* =====================================================================
+   HENRI-IMPORT – ZIP (shifts.csv, missions.csv, profile.csv) oder JSON
+   Henri speichert Zeiten in UTC („Tue Nov 04 2025 05:00:00 GMT+0000 …“),
+   Kollegen mit „;“ getrennt, Trinkgeld als Dezimalzahl pro Einsatz.
+   ===================================================================== */
+/* ZIP lesen ohne Bibliothek: Zentralverzeichnis + DecompressionStream("deflate-raw") */
+async function etUnzip(buf) {
+  const v = new DataView(buf), u8 = new Uint8Array(buf);
+  let eocd = -1;
+  for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) if (v.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error("Keine gültige ZIP-Datei");
+  const n = v.getUint16(eocd + 10, true); let p = v.getUint32(eocd + 16, true);
+  const files = {};
+  for (let k = 0; k < n; k++) {
+    if (v.getUint32(p, true) !== 0x02014b50) break;
+    const method = v.getUint16(p + 10, true), csize = v.getUint32(p + 20, true);
+    const nlen = v.getUint16(p + 28, true), xlen = v.getUint16(p + 30, true), clen = v.getUint16(p + 32, true), off = v.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nlen));
+    p += 46 + nlen + xlen + clen;
+    const lstart = off + 30 + v.getUint16(off + 26, true) + v.getUint16(off + 28, true);
+    const data = u8.subarray(lstart, lstart + csize);
+    let out;
+    if (method === 0) out = data;
+    else if (method === 8) {
+      if (typeof DecompressionStream === "undefined") throw new Error("Dieses Gerät kann ZIP nicht entpacken – bitte iOS aktualisieren oder JSON verwenden");
+      out = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+    } else continue;
+    files[name.split("/").pop()] = new TextDecoder("utf-8").decode(out).replace(/^﻿/, "");
+  }
+  return files;
+}
+/* Henri-Zeit → lokale Wandzeit „YYYY-MM-DDTHH:MM“ (auf Minuten gerundet) */
+const ET_MON = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+function etFromHenriTime(s) {
+  s = String(s ?? "").trim(); if (!s) return null;
+  let ms = null;
+  const m = s.match(/^\w{3} (\w{3}) (\d{1,2}) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT([+-])(\d{2})(\d{2})/);
+  if (m && m[1] in ET_MON) ms = Date.UTC(+m[3], ET_MON[m[1]], +m[2], +m[4], +m[5], +m[6]) - (m[7] === "+" ? 1 : -1) * (+m[8] * 60 + +m[9]) * 6e4;
+  else if (/^\d+$/.test(s)) ms = +s < 1e12 ? +s * 1000 : +s;                 // Unix-Zeit
+  else { const t = Date.parse(s); if (!isNaN(t)) ms = t; }
+  if (ms == null) return null;
+  const d = new Date(Math.round(ms / 6e4) * 6e4);
+  return `${etIsoDay(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+const etBool = (x) => x === true || /^(true|1|ja|yes)$/i.test(String(x ?? "").trim());
+const etCents = (x) => { const n = parseFloat(String(x ?? "").replace(",", ".")); return isNaN(n) ? 0 : Math.round(n * 100); };
+function etCsvObjects(text) {
+  const rows = etParseCsv(text); if (!rows.length) return [];
+  const head = rows[0];
+  return rows.slice(1).map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""])));
+}
+/* Henri-Daten (aus CSV oder JSON) → Einsatztagebuch-Format */
+function etFromHenri(shiftsRaw, missionsRaw) {
+  const skipped = [];
+  const shifts = shiftsRaw.map((s) => {
+    const start = etFromHenriTime(s.startTime ?? s.start ?? s.startAt);
+    let end = etFromHenriTime(s.endTime ?? s.end ?? s.endAt);
+    if (!start) { skipped.push(s); return null; }
+    if (!end || etDate(end) < etDate(start)) end = start; // fehlerhaftes Ende: übernehmen mit 0 h, damit die Einsätze nicht verloren gehen
+    const crew = Array.isArray(s.crew) ? s.crew : String(s.crew ?? s.colleagues ?? "").split(";");
+    return { id: String(s.shiftId ?? s.id), start, end, location: String(s.location ?? "").trim(), unit: String(s.resource ?? s.unit ?? "").trim(),
+      colleagues: crew.map((c) => (typeof c === "string" ? c : c?.name ?? "")).map((c) => c.trim()).filter(Boolean), note: String(s.note ?? "").slice(0, 500),
+      created: new Date().toISOString(), updated: new Date().toISOString(), henri: true };
+  }).filter(Boolean);
+  const ids = new Set(shifts.map((s) => s.id));
+  const byShift = {};
+  const missions = missionsRaw.filter((m) => ids.has(String(m.shiftId))).map((m) => ({
+    id: String(m.missionId ?? m.id), shiftId: String(m.shiftId), keyword: String(m.title ?? m.keyword ?? "").trim() || "Ohne Stichwort",
+    emergency: etBool(m.emergency), highlight: etBool(m.highlighted ?? m.highlight), note: String(m.note ?? "").slice(0, 500),
+    tipCents: etCents(m.tip), tipMode: "perColleague", created: etFromHenriTime(m.creation) ? new Date(Date.parse(m.creation) || Date.now()).toISOString() : new Date().toISOString(),
+    updated: new Date().toISOString(),
+  })).sort((a, b) => a.created.localeCompare(b.created));
+  missions.forEach((m) => { m.order = byShift[m.shiftId] = (byShift[m.shiftId] ?? -1) + 1; });
+  return { shifts, missions, skipped: skipped.length, orphans: missionsRaw.length - missions.length };
+}
+async function etHenriRead(file) {
+  const buf = await file.arrayBuffer(), u8 = new Uint8Array(buf);
+  if (u8[0] === 0x50 && u8[1] === 0x4b) { // „PK“ = ZIP
+    const files = await etUnzip(buf);
+    const f = (n) => Object.entries(files).find(([k]) => k.toLowerCase() === n)?.[1];
+    if (f("shifts.csv") != null) return etFromHenri(etCsvObjects(f("shifts.csv")), etCsvObjects(f("missions.csv") || ""));
+    const json = Object.entries(files).find(([k]) => k.toLowerCase().endsWith(".json"));
+    if (json) return etHenriJson(json[1]);
+    throw new Error("In der ZIP fehlt shifts.csv – ist das ein Henri-Export?");
+  }
+  return etHenriJson(new TextDecoder().decode(u8).replace(/^﻿/, ""));
+}
+/* JSON: { shifts:[…], missions:[…] } oder Dienste mit eingebetteten missions */
+function etHenriJson(text) {
+  let o; try { o = JSON.parse(text); } catch { throw new Error("Die Datei ist weder ZIP noch gültiges JSON"); }
+  if (o && o.app === "RD Pocket Einsatztagebuch") throw new Error("Das ist ein RD-Pocket-Backup – bitte „Backup wiederherstellen“ nutzen");
+  const root = o?.data ?? o;
+  const shiftsRaw = Array.isArray(root) ? root : root.shifts ?? root.Shifts ?? [];
+  let missionsRaw = root.missions ?? root.Missions ?? [];
+  shiftsRaw.forEach((s) => (s.missions || []).forEach((m) => missionsRaw.push({ ...m, shiftId: m.shiftId ?? s.shiftId ?? s.id })));
+  if (!shiftsRaw.length) throw new Error("Keine Henri-Dienste im JSON gefunden");
+  return etFromHenri(shiftsRaw, missionsRaw);
+}
+function etHenriImportSheet(h, name) {
+  if (!h.shifts.length) return toast("Keine Dienste im Export gefunden");
+  const sorted = [...h.shifts].sort((a, b) => a.start.localeCompare(b.start));
+  const em = h.missions.filter((m) => m.emergency).length, hl = h.missions.filter((m) => m.highlight).length;
+  const tip = h.missions.reduce((a, m) => a + m.tipCents, 0), d = ETB.load();
+  const known = h.shifts.filter((s) => d.shifts.some((x) => x.id === s.id)).length;
+  const zero = h.shifts.filter((s) => s.start === s.end);
+  openSheet({
+    title: "Henri-Export",
+    build: (body, api) => {
+      body.innerHTML = `<p class="section-footer" style="margin:.25rem .25rem .75rem">${esc(name)}</p>
+        <div class="et-csv-sum"><b>${h.shifts.length}</b> Dienste · <b>${h.missions.length}</b> Einsätze</div>
+        <div class="group kv" style="margin-top:.75rem">
+          <div class="cell"><span class="grow t">Zeitraum</span><span class="val">${etDay(sorted[0].start)} – ${etDay(sorted[sorted.length - 1].start)}</span></div>
+          <div class="cell"><span class="grow t">Notfälle</span><span class="val">${em}</span></div>
+          <div class="cell"><span class="grow t">Highlights</span><span class="val">${hl}</span></div>
+          <div class="cell"><span class="grow t">Trinkgeld</span><span class="val">${etEuro(tip)}</span></div>
+          ${known ? `<div class="cell"><span class="grow t">Schon vorhanden</span><span class="val">${known} Dienste</span></div>` : ""}
+          ${h.skipped ? `<div class="cell"><span class="grow t">Übersprungen (ohne gültige Zeit)</span><span class="val">${h.skipped}</span></div>` : ""}
+          ${zero.length ? `<div class="cell"><span class="grow t">Ohne Dauer (Beginn = Ende)</span><span class="val">${zero.length} · ${zero.map((s) => etDay(s.start)).join(", ")}</span></div>` : ""}
+        </div>
+        <p class="section-footer">Zeiten werden von UTC in deine Ortszeit umgerechnet. Ein erneuter Import legt nichts doppelt an.</p>
+        <button class="btn filled block" id="etHM" style="margin-top:1rem">Importieren</button>
+        <p class="section-footer" style="margin-bottom:1rem">Fügt die Henri-Daten zu deinen vorhandenen Einträgen hinzu.</p>
+        ${d.shifts.length ? `<button class="btn tinted-red block" id="etHR">Vorhandene Einträge ersetzen</button>
+        <p class="section-footer">Löscht zuerst alle ${d.shifts.length} Dienste auf diesem Gerät.</p>` : ""}`;
+      const done = () => { api.close(); toast(`${h.shifts.length} Dienste und ${h.missions.length} Einsätze aus Henri übernommen`); etUi.seg = "home"; };
+      $("#etHM", body).addEventListener("click", () => { etMerge({ shifts: h.shifts, missions: h.missions }); done(); });
+      $("#etHR", body)?.addEventListener("click", async () => {
+        if (!(await confirmSheet({ title: "Einträge ersetzen?", message: `Alle ${d.shifts.length} vorhandenen Dienste werden gelöscht und durch den Henri-Export ersetzt.`, action: "Ersetzen" }))) return;
+        const keep = ETB.load().settings; ETB.d = ETB_EMPTY(); ETB.d.settings = keep; ETB.d.shifts = h.shifts; ETB.d.missions = h.missions; ETB.save(); done();
+      });
+    },
+  });
 }
 
 /* Vorschläge verwalten */
