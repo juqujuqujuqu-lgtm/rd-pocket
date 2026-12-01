@@ -125,7 +125,38 @@ function openAlgo(id, backLabel) {
   haptic();
   pushPage((pg) => renderAlgoDetail(pg, a), detailNav(a.short || a.title, backLabel));
 }
-const md = (s) => esc(s)
+/* Scores/Schemata im Text antippbar machen → Rechner („c:“) bzw. Schema („s:“) */
+const SCORE_RX = /\b(GCS|qSOFA|NEWS[- ]?2|APGAR|FAST-4D|x?ABCDE|SAMPLER|OPQRST|HITS|NEXUS|S-KIPS|Schockindex|Neunerregel|Canadian C-Spine(?: Rule)?)\b|\bMAD(?=\s*(?:&gt;|≥|mind|\d))/g;
+function scoreKey(m) {
+  if (m === "GCS") return "c:gcs";
+  if (m === "qSOFA") return "c:qsofa";
+  if (/^NEWS/.test(m)) return "c:news2";
+  if (m === "APGAR") return "c:apgar";
+  if (m === "FAST-4D") return "c:fast4d";
+  if (/ABCDE$/.test(m)) return "s:xabcde";
+  if (m === "SAMPLER") return "s:sampler";
+  if (m === "OPQRST") return "s:opqrst";
+  if (m === "HITS") return "s:hits";
+  if (m === "NEXUS") return "c:nexus";
+  if (m === "S-KIPS") return "c:skips";
+  if (m === "Schockindex") return "c:si";
+  if (m === "Neunerregel") return "s:neuner";
+  if (/^Canadian/.test(m)) return "c:ccsr";
+  if (m === "MAD") return "c:map";
+  return null;
+}
+const scoreLinks = (html) => html.replace(SCORE_RX, (m) => { const k = scoreKey(m); return k ? `<span class="slink" role="link" tabindex="0" data-score="${k}">${m}</span>` : m; });
+function openScore(key, back) {
+  const [t, id] = key.split(":");
+  if (t === "c") {
+    const c = CALCS.find((x) => x.id === id); if (!c) return;
+    haptic(); pushPage((pg) => renderCalc(pg, c), detailNav(c.title, back));
+  } else {
+    const s = SCHEMES.find((x) => x.id === id); if (!s) return;
+    haptic(); pushPage((pg) => renderSchemeDetail(pg, s), detailNav(s.title, back));
+  }
+}
+const md = (s) => scoreLinks(esc(s))
   .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
   .replace(/(^|[\s(„])\*([^*\n]+?)\*(?=[\s).,:;!?“]|$)/g, "$1<i>$2</i>")
   .replace(/\n/g, "<br>");
@@ -192,6 +223,10 @@ function renderAlgoDetail(p, a) {
     <div class="algo-body">${body}</div>
     <button class="btn block" id="aOrig" style="margin-top:1.25rem">${a.pages && a.pages.length > 1 ? `Originalseiten ansehen (${a.pages.length})` : "Originalseite ansehen"}</button>
     <p class="section-footer">Nachgezeichnet aus den Hessenalgorithmen V4.2.1 LDK. Maßgeblich ist das Original des ÄLRD.</p>`;
+  $$("[data-score]", p).forEach((b) => {
+    b.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); openScore(b.dataset.score, a.id); });
+    b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openScore(b.dataset.score, a.id); } });
+  });
   $$("[data-go]", p).forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); openAlgo(b.dataset.go, a.id); }));
   $("#aOrig", p).addEventListener("click", () => pushPage((pg) => renderOriginal(pg, a), detailNav("Original", a.id)));
 }
