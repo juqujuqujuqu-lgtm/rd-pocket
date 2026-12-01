@@ -1150,9 +1150,21 @@ const CALCS = [
     ["Aussehen", [[0, "blau / blass"], [1, "Stamm rosig, Extremitäten blau"], [2, "rosig"]]],
     ["Reflexe", [[0, "keine"], [1, "Grimassieren"], [2, "Schreien, Husten, Niesen"]]],
   ], interpret: (s) => (s >= 7 ? "Lebensfrisch" : s >= 4 ? "Mäßige Depression" : "Schwere Depression") },
+  { id: "news2", title: "NEWS2", sub: "National Early Warning Score · Verschlechterungsrisiko", type: "points", groups: [
+    ["Atemfrequenz", [[3, "≤ 8 /min"], [1, "9–11 /min"], [0, "12–20 /min"], [2, "21–24 /min"], [3, "≥ 25 /min"]]],
+    ["SpO₂", [[3, "≤ 91 %"], [2, "92–93 %"], [1, "94–95 %"], [0, "≥ 96 %"]]],
+    ["Sauerstoffgabe", [[2, "ja – O₂ läuft"], [0, "nein – Raumluft"]]],
+    ["Temperatur", [[3, "≤ 35,0 °C"], [1, "35,1–36,0 °C"], [0, "36,1–38,0 °C"], [1, "38,1–39,0 °C"], [2, "≥ 39,1 °C"]]],
+    ["RR systolisch", [[3, "≤ 90 mmHg"], [2, "91–100 mmHg"], [1, "101–110 mmHg"], [0, "111–219 mmHg"], [3, "≥ 220 mmHg"]]],
+    ["Herzfrequenz", [[3, "≤ 40 /min"], [1, "41–50 /min"], [0, "51–90 /min"], [1, "91–110 /min"], [2, "111–130 /min"], [3, "≥ 131 /min"]]],
+    ["Bewusstsein", [[0, "wach (A)"], [3, "neu verwirrt, reagiert nur auf Ansprache / Schmerz oder gar nicht (CVPU)"]]],
+  ], note: "Werte nach der NEWS2-Tabelle im Hessenalgorithmus Sepsis (K19). Vorerkrankungen wie COPD (chronisch niedrige SpO₂) bei der Bewertung berücksichtigen.",
+  algo: "K19",
+  interpret: (s, sel) => (s >= 7 ? "Hohes Risiko – Notarzt, kritisch krank" : s >= 5 ? "Mittleres Risiko – an Sepsis denken (K19), NA-Nachforderung prüfen" : sel.includes(3) ? "Geringes bis mittleres Risiko – ein Parameter mit 3 Punkten" : "Geringes Risiko") },
   { id: "qsofa", title: "qSOFA", sub: "Sepsis-Screening", type: "check", items: [
     "Atemfrequenz ≥ 22 /min", "RR systolisch ≤ 100 mmHg", "Veränderter Bewusstseinszustand (GCS < 15)",
-  ], interpret: (n) => (n >= 2 ? "Erhöhtes Risiko – bei Infektverdacht an Sepsis denken (PZC 373)" : "qSOFA negativ – Sepsis damit nicht ausgeschlossen") },
+  ], newer: { to: "news2", text: "Der NEWS2-Score ist aktueller und wird im Hessenalgorithmus Sepsis (K19) verwendet. qSOFA allein gilt als Screening als zu wenig empfindlich." },
+  interpret: (n) => (n >= 2 ? "Erhöhtes Risiko – bei Infektverdacht an Sepsis denken (PZC 373)" : "qSOFA negativ – Sepsis damit nicht ausgeschlossen") },
   { id: "fast4d", title: "FAST-4D", sub: "Schlaganfall · Konzept Mittelhessen", type: "check", items: [
     "Face – Gesichtslähmung", "Arm – Absinken / Pronation", "Speech – Sprach-/Sprechstörung",
     "Doppelbilder", "Gesichtsfelddefekt", "Dreh-/Schwankschwindel", "Dysmetrie / Ataxie",
@@ -1396,12 +1408,15 @@ function renderCalc(p, c) {
     const sel = c.groups.map(() => null);
     p.innerHTML = head + `<div class="score-bar"><div class="st" id="cTxt"></div><div class="sv" id="cV">–</div></div>` +
       c.groups.map(([g, opts], gi) => `<div class="section-header">${esc(g)}</div><div class="group">${opts.map(([pt, l]) => `<div class="cell tappable opt" data-g="${gi}" data-p="${pt}"><span class="pts">${pt}</span><span class="grow t">${esc(l)}</span><span class="tick">✓</span></div>`).join("")}</div>`).join("") +
+      (c.note ? `<p class="section-footer">${esc(c.note)}</p>` : "") +
+      (c.algo && typeof ALGO_BY_ID !== "undefined" && ALGO_BY_ID[c.algo] ? `<div class="group" style="margin-top:1rem"><div class="cell tappable" id="cAlgo"><div class="letter sm">${esc(c.algo)}</div><div class="grow"><div class="t">${esc(ALGO_BY_ID[c.algo].title)}</div><div class="s">Zum Algorithmus</div></div><span class="chev">›</span></div></div>` : "") +
       `<button class="btn block" id="cReset" style="margin-top:1.5rem">Zurücksetzen</button>`;
     const upd = () => {
       const chosen = sel.filter((x) => x != null).length, sum = sel.reduce((a, b) => a + (b ?? 0), 0);
       $("#cV", p).textContent = chosen ? sum : "–";
-      $("#cTxt", p).textContent = chosen === sel.length ? c.interpret(sum) : `${chosen} von ${sel.length} ausgewählt`;
+      $("#cTxt", p).textContent = chosen === sel.length ? c.interpret(sum, sel) : `${chosen} von ${sel.length} ausgewählt`;
     };
+    $("#cAlgo", p)?.addEventListener("click", () => openAlgo(c.algo, c.title));
     $$(".opt", p).forEach((o) => o.addEventListener("click", () => {
       const g = +o.dataset.g; sel[g] = +o.dataset.p; haptic();
       $$(`.opt[data-g="${g}"]`, p).forEach((x) => x.classList.toggle("sel", x === o)); upd();
@@ -1411,12 +1426,19 @@ function renderCalc(p, c) {
   }
   const sel = c.items.map(() => false);
   p.innerHTML = head + `<div class="score-bar"><div class="st" id="cTxt"></div><div class="sv" id="cV">0</div></div>
+    ${c.newer ? `<div class="notice newer tappable" id="cNewer" role="link" tabindex="0"><span class="ico">ⓘ</span><span class="grow">${esc(c.newer.text)}<span class="go">Zum ${esc(CALCS.find((x) => x.id === c.newer.to)?.title || "")}-Rechner ›</span></span></div>` : ""}
     <div class="group">${c.items.map((it, i) => `<div class="cell tappable chk" data-i="${i}"><span class="box">✓</span><span class="grow t">${esc(it)}</span></div>`).join("")}</div>
     ${c.extra ? `<p class="section-footer">${esc(c.extra)}</p>` : ""}
     <button class="btn block" id="cReset" style="margin-top:1.5rem">Zurücksetzen</button>`;
   const upd = () => { const n = sel.filter(Boolean).length; $("#cV", p).textContent = n; $("#cTxt", p).textContent = c.interpret(n, sel.length, sel); };
   $$(".chk", p).forEach((o) => o.addEventListener("click", () => { sel[+o.dataset.i] = !sel[+o.dataset.i]; o.classList.toggle("sel"); haptic(); upd(); }));
   $("#cReset", p).addEventListener("click", () => { sel.fill(false); $$(".chk", p).forEach((x) => x.classList.remove("sel")); upd(); });
+  const nw = $("#cNewer", p);
+  if (nw) {
+    const go = () => { const t = CALCS.find((x) => x.id === c.newer.to); if (!t) return; haptic(); pushPage((pg) => renderCalc(pg, t), detailNav(t.title, c.title)); };
+    nw.addEventListener("click", go);
+    nw.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  }
   upd();
 }
 
@@ -1599,13 +1621,18 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v17";
+const APP_VERSION = "v18";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
    Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
    ===================================================================== */
 const CHANGELOG = [
+  { v: "v18", date: "01.12.2026", items: [
+    "Neuer Rechner: NEWS2-Score (Schemata → Rechner) mit Bewertung und Sprung zum Sepsis-Algorithmus",
+    "Algorithmen: Unterstrichene Scores und Schemata wie GCS, NEWS2, ABCDE, SAMPLER oder 4 H's & HITS antippen – öffnet direkt den passenden Rechner bzw. das Schema",
+    "qSOFA: Hinweis, dass der NEWS2-Score aktueller ist – antippen öffnet den NEWS2-Rechner",
+  ] },
   { v: "v17", date: "29.11.2026", items: [
     "Neu (Beta): Einsatztagebuch – Dienste und Einsätze festhalten, besondere Einsätze merken und eine eigene Auswertung mit Jahresübersicht und Monatsdiagramm",
     "Einschalten unter Einstellungen → Beta, dann erscheint rechts unten der Reiter „Einsätze“",
