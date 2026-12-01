@@ -1163,7 +1163,8 @@ const CALCS = [
   interpret: (s, sel) => (s >= 7 ? "Hohes Risiko – Notarzt, kritisch krank" : s >= 5 ? "Mittleres Risiko – an Sepsis denken (K19), NA-Nachforderung prüfen" : sel.includes(3) ? "Geringes bis mittleres Risiko – ein Parameter mit 3 Punkten" : "Geringes Risiko") },
   { id: "qsofa", title: "qSOFA", sub: "Sepsis-Screening", type: "check", items: [
     "Atemfrequenz ≥ 22 /min", "RR systolisch ≤ 100 mmHg", "Veränderter Bewusstseinszustand (GCS < 15)",
-  ], interpret: (n) => (n >= 2 ? "Erhöhtes Risiko – bei Infektverdacht an Sepsis denken (PZC 373)" : "qSOFA negativ – Sepsis damit nicht ausgeschlossen") },
+  ], newer: { to: "news2", text: "Der NEWS2-Score ist aktueller und wird im Hessenalgorithmus Sepsis (K19) verwendet. qSOFA allein gilt als Screening als zu wenig empfindlich." },
+  interpret: (n) => (n >= 2 ? "Erhöhtes Risiko – bei Infektverdacht an Sepsis denken (PZC 373)" : "qSOFA negativ – Sepsis damit nicht ausgeschlossen") },
   { id: "fast4d", title: "FAST-4D", sub: "Schlaganfall · Konzept Mittelhessen", type: "check", items: [
     "Face – Gesichtslähmung", "Arm – Absinken / Pronation", "Speech – Sprach-/Sprechstörung",
     "Doppelbilder", "Gesichtsfelddefekt", "Dreh-/Schwankschwindel", "Dysmetrie / Ataxie",
@@ -1425,12 +1426,19 @@ function renderCalc(p, c) {
   }
   const sel = c.items.map(() => false);
   p.innerHTML = head + `<div class="score-bar"><div class="st" id="cTxt"></div><div class="sv" id="cV">0</div></div>
+    ${c.newer ? `<div class="notice newer tappable" id="cNewer" role="link" tabindex="0"><span class="ico">ⓘ</span><span class="grow">${esc(c.newer.text)}<span class="go">Zum ${esc(CALCS.find((x) => x.id === c.newer.to)?.title || "")}-Rechner ›</span></span></div>` : ""}
     <div class="group">${c.items.map((it, i) => `<div class="cell tappable chk" data-i="${i}"><span class="box">✓</span><span class="grow t">${esc(it)}</span></div>`).join("")}</div>
     ${c.extra ? `<p class="section-footer">${esc(c.extra)}</p>` : ""}
     <button class="btn block" id="cReset" style="margin-top:1.5rem">Zurücksetzen</button>`;
   const upd = () => { const n = sel.filter(Boolean).length; $("#cV", p).textContent = n; $("#cTxt", p).textContent = c.interpret(n, sel.length, sel); };
   $$(".chk", p).forEach((o) => o.addEventListener("click", () => { sel[+o.dataset.i] = !sel[+o.dataset.i]; o.classList.toggle("sel"); haptic(); upd(); }));
   $("#cReset", p).addEventListener("click", () => { sel.fill(false); $$(".chk", p).forEach((x) => x.classList.remove("sel")); upd(); });
+  const nw = $("#cNewer", p);
+  if (nw) {
+    const go = () => { const t = CALCS.find((x) => x.id === c.newer.to); if (!t) return; haptic(); pushPage((pg) => renderCalc(pg, t), detailNav(t.title, c.title)); };
+    nw.addEventListener("click", go);
+    nw.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  }
   upd();
 }
 
@@ -1613,13 +1621,16 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v25";
+const APP_VERSION = "v26";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
    Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
    ===================================================================== */
 const CHANGELOG = [
+  { v: "v26", date: "01.12.2026", items: [
+    "qSOFA: Hinweis, dass der NEWS2-Score aktueller ist – antippen öffnet direkt den NEWS2-Rechner",
+  ] },
   { v: "v25", date: "01.12.2026", items: [
     "Neuer Rechner: NEWS2-Score (Schemata → Rechner) mit Bewertung und Sprung zum Sepsis-Algorithmus",
     "Algorithmen: Unterstrichene Scores und Schemata wie GCS, NEWS2, ABCDE, SAMPLER oder 4 H's & HITS antippen – öffnet direkt den passenden Rechner bzw. das Schema",

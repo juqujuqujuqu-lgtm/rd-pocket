@@ -129,6 +129,9 @@ a { color: inherit; }
 .notice { background: var(--cell); border-radius: var(--radius); padding: .75rem 1rem; font-size: .875rem; color: var(--label-2); display: flex; gap: .65rem; align-items: flex-start; margin-top: 1rem; }
 .notice b { color: var(--label); font-weight: 600; }
 .notice .ico { color: var(--orange); font-size: 1.1rem; line-height: 1.2; }
+.notice.newer { margin: 0 0 .75rem; cursor: pointer; transition: transform .15s; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--orange) 45%, transparent); background: color-mix(in srgb, var(--orange) 12%, var(--cell)); color: var(--label); }
+.notice.newer:active { transform: scale(.98); transition: none; }
+.notice.newer .go { display: block; margin-top: .35rem; color: var(--blue); font-weight: 600; }
 
 /* ============ Buttons ============ */
 .btn {
