@@ -692,6 +692,8 @@ input[type=range].ios::-moz-range-thumb { width: 2.4rem; height: 1.6rem; border:
 .et-mission .s { white-space: normal; overflow: visible; display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
 .et-tag { font-size: .6875rem; font-weight: 700; padding: .05rem .4rem; border-radius: 5px; background: color-mix(in srgb, var(--orange) 18%, transparent); color: var(--orange); }
 .et-tag.em { background: color-mix(in srgb, var(--red) 18%, transparent); color: var(--red); }
+.et-tag.usr { background: color-mix(in srgb, var(--blue) 16%, transparent); color: var(--blue); font-weight: 600; }
+.et-hl-tags { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .4rem; }
 .et-star.on { color: var(--blue); }
 .et-addm { color: var(--blue); }
 .et-addm svg { width: 1.4rem; height: 1.4rem; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; flex: none; }

@@ -21,6 +21,7 @@ const EI = {
   unit: '<svg viewBox="0 0 24 24" class="et-ic"><path d="M2.5 16.5V8.5h11v8M13.5 11h4l3 3v2.5h-3"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/><path d="M6 12.5h3M7.5 11v3"/></svg>',
   people: '<svg viewBox="0 0 24 24" class="et-ic"><circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c.6-3.3 3-5 6-5s5.4 1.7 6 5M16 5.2a3 3 0 0 1 0 5.6M18 14.8c1.7.6 2.9 2.1 3.2 4.2"/></svg>',
   clock: '<svg viewBox="0 0 24 24" class="et-ic"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+  tag: '<svg viewBox="0 0 24 24" class="et-ic"><path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.7 6.7a1.4 1.4 0 0 1-2 0z"/><circle cx="8" cy="8" r="1.5"/></svg>',
   filter: '<svg viewBox="0 0 24 24"><path d="M3.5 5h17l-6.5 7.5V19l-4 1.5v-8z"/></svg>',
   more: '<svg viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18.5" cy="12" r="1.4"/></svg>',
 };
@@ -55,6 +56,7 @@ const ETB = {
     const d = this.load(), now = new Date().toISOString();
     m.keyword = String(m.keyword || "").trim(); m.note = String(m.note || "").slice(0, 500);
     m.tipCents = Math.max(0, Math.round(m.tipCents || 0));
+    m.tags = etCleanTags(m.tags);
     const i = d.missions.findIndex((x) => x.id === m.id);
     if (i >= 0) d.missions[i] = { ...d.missions[i], ...m, updated: now };
     else d.missions.push({ highlight: false, ...m, id: this.uid(), order: this.missionsOf(m.shiftId).length, created: now, updated: now });
@@ -70,6 +72,7 @@ const ETB = {
     if (kind === "location") d.shifts.forEach((s) => add(s.location));
     if (kind === "unit") d.shifts.forEach((s) => add(s.unit));
     if (kind === "colleague") d.shifts.forEach((s) => (s.colleagues || []).forEach((c) => add(c)));
+    if (kind === "tag") { d.missions.forEach((m) => (m.tags || []).forEach((t) => add(t))); ET_TAG_DEFAULTS.forEach((t) => { if (!cnt.has(t)) cnt.set(t, 0); }); }
     (d.sugg.extra[kind] || []).forEach((x) => { if (!cnt.has(x.t)) cnt.set(x.t, 0); if (x.em != null && !em.has(x.t)) em.set(x.t, x.em); });
     const hidden = new Set(d.sugg.hidden[kind] || []);
     return [...cnt].filter(([t]) => !hidden.has(t)).map(([t, n]) => ({ t, n, em: em.get(t) })).sort((a, b) => b.n - a.n || a.t.localeCompare(b.t, "de"));
@@ -77,6 +80,11 @@ const ETB = {
   hideSuggestion(kind, t) { const d = this.load(); (d.sugg.hidden[kind] ||= []).push(t); d.sugg.extra[kind] = (d.sugg.extra[kind] || []).filter((x) => x.t !== t); this.save(); },
   addSuggestion(kind, t, em) { const d = this.load(); t = t.trim(); if (!t) return; d.sugg.hidden[kind] = (d.sugg.hidden[kind] || []).filter((x) => x !== t); (d.sugg.extra[kind] ||= []).push({ t, em }); this.save(); },
 };
+
+/* ---------- Tags (frei wählbar, z. B. EVM) ---------- */
+const ET_TAG_DEFAULTS = ["EVM"]; // immer als Vorschlag angeboten (ausblendbar)
+const etCleanTags = (arr) => { const out = []; (arr || []).forEach((t) => { t = String(t || "").trim().slice(0, 30); if (t && !out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t); }); return out; };
+const etTagChips = (tags) => (tags || []).map((t) => `<span class="et-tag usr">#${esc(t)}</span>`).join(" ");
 
 /* ---------- Zeit & Format ---------- */
 const etDate = (s) => { const [d, t = "00:00"] = String(s).split("T"); const [y, m, dd] = d.split("-").map(Number); const [H, M] = t.split(":").map(Number); return new Date(y, m - 1, dd, H, M); };
@@ -213,6 +221,7 @@ function etHighlights(b) {
     ? items.map(({ m, s }) => { const dt = etDate(s.start); return `<div class="et-hl${m.emergency ? " is-em" : ""}" data-shift="${esc(s.id)}" role="button">
         <div class="et-hl-top"><span class="et-hl-type">${m.emergency ? EI.em + "Notfall" : EI.kt + "Krankentransport"}</span><span class="et-hl-date">${dt.getDate()}. ${MON[dt.getMonth()]} ${dt.getFullYear()}</span></div>
         <div class="et-hl-kw">${esc(m.keyword)}</div>
+        ${m.tags?.length ? `<div class="et-hl-tags">${etTagChips(m.tags)}</div>` : ""}
         ${m.note ? `<div class="et-hl-note">${esc(m.note)}</div>` : ""}
         <div class="et-hl-foot">${[s.unit, s.location].filter(Boolean).map(esc).join(" · ")}${s.colleagues?.length ? ` · mit ${s.colleagues.map(esc).join(", ")}` : ""}</div></div>`; }).join("")
     : `<div class="empty">Noch nichts gemerkt.<br>Tippe im Dienst beim Einsatz auf das Lesezeichen, um besondere Einsätze hier zu sammeln.</div>`;
@@ -248,6 +257,7 @@ function etStatsData() {
     hours: shifts.reduce((a, s) => a + etHours(s), 0),
     colleagues: count(shifts.flatMap((s) => s.colleagues || [])),
     keywords: count(missions.map((m) => m.keyword)),
+    tags: count(missions.flatMap((m) => etCleanTags(m.tags))),
     units: count(shifts.map((s) => s.unit)), locations: count(shifts.map((s) => s.location)),
     tipSum: tips.reduce((a, c) => a + c, 0), tipMax: tips.length ? Math.max(...tips) : 0,
     months: (() => { // Einsätze je Monat (max. 12 letzte Monate im Filter), getrennt nach Notfall/KT
@@ -259,9 +269,9 @@ function etStatsData() {
   };
 }
 /* Balkenliste statt Rangliste */
-function etBars(rows, limit = 5) {
+function etBars(rows, limit = 5, link = "") {
   const max = Math.max(1, ...rows.slice(0, limit).map(([, n]) => n));
-  return `<div class="group et-bars">${rows.slice(0, limit).map(([t, n]) => `<div class="cell"><div class="grow"><div class="et-bar-t"><span>${esc(t)}</span><b>${n}</b></div><div class="et-bar"><i style="width:${(n / max) * 100}%"></i></div></div></div>`).join("")}</div>`;
+  return `<div class="group et-bars">${rows.slice(0, limit).map(([t, n]) => `<div class="cell${link ? ` tappable" data-${link}="${esc(t)}" role="button` : ""}"><div class="grow"><div class="et-bar-t"><span>${esc(t)}</span><b>${n}</b></div><div class="et-bar"><i style="width:${(n / max) * 100}%"></i></div></div></div>`).join("")}</div>`;
 }
 function etMonthChart(months) {
   if (months.length < 2) return "";
@@ -282,13 +292,15 @@ function etStats(b) {
     ${st.months.length > 1 ? `<div class="section-header">Einsätze je Monat</div><div class="et-card">${etMonthChart(st.months)}</div>` : ""}
     ${tips && st.tipSum ? `<div class="section-header">Trinkgeld · dein Anteil</div>
     <div class="group kv"><div class="cell"><span class="grow t">Insgesamt</span><span class="val">${etEuro(st.tipSum)}</span></div><div class="cell"><span class="grow t">Ø pro Dienst</span><span class="val">${etEuro(st.tipSum / st.shifts)}</span></div><div class="cell"><span class="grow t">Höchstes</span><span class="val">${etEuro(st.tipMax)}</span></div></div>` : ""}
+    ${st.tags.length ? `<div class="section-header et-sh"><span>Tags</span>${st.tags.length > 5 ? `<button class="linkbtn" data-all="tags">Alle ${st.tags.length}</button>` : ""}</div>${etBars(st.tags, 5, "tag")}<p class="section-footer">Tag antippen zeigt alle Einsätze damit.</p>` : ""}
     ${top("Häufigste Einsätze", st.keywords, "keywords")}${top("Häufigste Kollegen", st.colleagues, "colleagues")}
     ${top("Einsatzmittel", st.units, "units")}${top("Orte", st.locations, "locations")}`}`;
   $("#etFilt", b).addEventListener("click", etFilterSheet);
   $$("[data-all]", b).forEach((x) => x.addEventListener("click", () => {
-    const k = x.dataset.all, title = { keywords: "Einsätze", colleagues: "Kollegen", units: "Einsatzmittel", locations: "Orte" }[k];
-    pushPage((pg) => { pg.innerHTML = `<h1 class="large-title">${title}</h1><p class="subtitle">${esc(rangeLabel)}</p>${etBars(st[k], st[k].length)}`; }, detailNav(title, "Auswertung"));
+    const k = x.dataset.all, title = { keywords: "Einsätze", colleagues: "Kollegen", units: "Einsatzmittel", locations: "Orte", tags: "Tags" }[k];
+    pushPage((pg) => { pg.innerHTML = `<h1 class="large-title">${title}</h1><p class="subtitle">${esc(rangeLabel)}</p>${etBars(st[k], st[k].length, k === "tags" ? "tag" : "")}`; etBindTagBars(pg); }, detailNav(title, "Auswertung"));
   }));
+  etBindTagBars(b);
 }
 function etFilterSheet() {
   const f = JSON.parse(JSON.stringify(etUi.filter)), d = ETB.load();
@@ -319,6 +331,18 @@ function etFilterSheet() {
       draw();
     },
   });
+}
+
+/* Alle Einsätze mit einem Tag (im aktuellen Filterzeitraum) */
+function etBindTagBars(el) { $$("[data-tag]", el).forEach((r) => r.addEventListener("click", () => { haptic(); etOpenTag(r.dataset.tag); })); }
+function etOpenTag(tag) {
+  pushPage((pg) => etView(pg, () => {
+    const { missions } = etFiltered(), lc = tag.toLowerCase();
+    const items = missions.filter((m) => (m.tags || []).some((t) => t.toLowerCase() === lc)).map((m) => ({ m, s: ETB.shift(m.shiftId) })).filter((x) => x.s).sort((a, c) => c.s.start.localeCompare(a.s.start));
+    pg.innerHTML = `<h1 class="large-title">#${esc(tag)}</h1><p class="subtitle">${items.length} ${items.length === 1 ? "Einsatz" : "Einsätze"} im gewählten Zeitraum</p>
+      ${items.length ? `<div class="group">${items.map(({ m, s }) => `<div class="cell tappable" data-shift="${esc(s.id)}" role="button"><div class="grow"><div class="t">${esc(m.keyword)}</div><div class="s">${[m.emergency ? '<span class="et-tag em">Notfall</span>' : '<span class="et-tag">KT</span>', etDay(s.start), [s.unit, s.location].filter(Boolean).map(esc).join(" · ")].filter(Boolean).join(" ")}</div></div><span class="chev">›</span></div>`).join("")}</div>` : `<div class="empty">Keine Einsätze mit diesem Tag.</div>`}`;
+    etBindShiftRows(pg);
+  }), detailNav(`#${tag}`, "Auswertung"));
 }
 
 /* =====================================================================
@@ -357,7 +381,7 @@ function etShiftDetail(p, id) {
     <div class="group">
       ${ms.map((m, i) => `<div class="cell tappable et-mission${m.emergency ? " is-em" : ""}" data-m="${esc(m.id)}">
         <span class="et-mnum">${i + 1}</span>
-        <div class="grow"><div class="t">${esc(m.keyword)}</div><div class="s">${[m.emergency ? '<span class="et-tag em">Notfall</span>' : '<span class="et-tag">KT</span>', tips && m.tipCents ? etEuro(m.tipCents) + (m.tipMode === "total" ? " gesamt" : " p. P.") : "", esc(m.note)].filter(Boolean).join(" ")}</div></div>
+        <div class="grow"><div class="t">${esc(m.keyword)}</div><div class="s">${[m.emergency ? '<span class="et-tag em">Notfall</span>' : '<span class="et-tag">KT</span>', etTagChips(m.tags), tips && m.tipCents ? etEuro(m.tipCents) + (m.tipMode === "total" ? " gesamt" : " p. P.") : "", esc(m.note)].filter(Boolean).join(" ")}</div></div>
         <button class="et-star ${m.highlight ? "on" : ""}" data-star="${esc(m.id)}" aria-pressed="${m.highlight}" aria-label="Merken">${EI.star}</button></div>`).join("")}
       <div class="cell tappable et-addm" id="etAddM">${ICON.plus}<span class="grow t">Einsatz hinzufügen</span></div>
     </div>`;
@@ -390,18 +414,20 @@ function etSuggestField(kind, value, onInput, { placeholder = "", label = "", on
   wrap._input = inp;
   return wrap;
 }
-/* Kollegen als Chips */
-function etColleagueField(list, onChange) {
-  const wrap = h(`<div class="et-sfield"><div class="group et-colls"><div class="cell"><div class="grow et-chips" id="etCC"></div></div>
-      <div class="field"><label>Kollege</label><input type="text" autocomplete="off" placeholder="Name + Enter"></div></div><div class="et-sugg hscroll"></div></div>`);
-  const inp = $("input", wrap), row = $(".et-sugg", wrap), cc = $("#etCC", wrap);
-  const add = (t) => { t = t.trim(); if (t && !list.includes(t)) { list.push(t); onChange(list); } inp.value = ""; draw(); };
+/* Kollegen bzw. Tags als Chips */
+function etColleagueField(list, onChange) { return etChipField("colleague", list, onChange, { label: "Kollege", placeholder: "Name + Enter", empty: "Noch niemand eingetragen" }); }
+function etChipField(kind, list, onChange, { label, placeholder, empty, prefix = "" }) {
+  const wrap = h(`<div class="et-sfield"><div class="group et-colls"><div class="cell"><div class="grow et-chips"></div></div>
+      <div class="field"><label>${esc(label)}</label><input type="text" autocomplete="off" placeholder="${esc(placeholder)}"></div></div><div class="et-sugg hscroll"></div></div>`);
+  const inp = $("input", wrap), row = $(".et-sugg", wrap), cc = $(".et-chips", wrap);
+  const has = (t) => list.some((x) => x.toLowerCase() === t.toLowerCase());
+  const add = (t) => { t = t.trim().replace(/^#/, "").slice(0, 30); if (t && !has(t)) { list.push(t); onChange(list); } inp.value = ""; draw(); };
   const draw = () => {
-    cc.innerHTML = list.length ? list.map((c, i) => `<span class="et-chip edit">${esc(c)}<button type="button" data-rm="${i}" aria-label="${esc(c)} entfernen">×</button></span>`).join("") : `<span class="s" style="margin:0">Noch niemand eingetragen</span>`;
+    cc.innerHTML = list.length ? list.map((c, i) => `<span class="et-chip edit">${prefix}${esc(c)}<button type="button" data-rm="${i}" aria-label="${esc(c)} entfernen">×</button></span>`).join("") : `<span class="s" style="margin:0">${esc(empty)}</span>`;
     $$("[data-rm]", cc).forEach((b) => b.addEventListener("click", () => { list.splice(+b.dataset.rm, 1); onChange(list); draw(); }));
-    const q = inp.value.trim().toLowerCase();
-    const items = ETB.suggestions("colleague").filter((x) => !list.includes(x.t) && (!q || x.t.toLowerCase().includes(q))).slice(0, 12);
-    row.innerHTML = items.map((x) => `<button type="button" class="chip et-sg" data-t="${esc(x.t)}">+ ${esc(x.t)}</button>`).join("");
+    const q = inp.value.trim().replace(/^#/, "").toLowerCase();
+    const items = ETB.suggestions(kind).filter((x) => !has(x.t) && (!q || x.t.toLowerCase().includes(q))).slice(0, 12);
+    row.innerHTML = items.map((x) => `<button type="button" class="chip et-sg" data-t="${esc(x.t)}">+ ${prefix}${esc(x.t)}</button>`).join("");
     row.hidden = !items.length;
     $$(".et-sg", row).forEach((c) => c.addEventListener("click", () => { add(c.dataset.t); haptic(); }));
   };
@@ -488,7 +514,7 @@ function etShiftSheet(existing) {
 
 function etMissionSheet(shiftId, existing) {
   const isNew = !existing, tips = ETB.load().settings.tips;
-  const f = existing ? { ...existing } : { shiftId, keyword: "", emergency: false, note: "", tipCents: 0, tipMode: "perColleague" };
+  const f = existing ? { ...existing, tags: [...(existing.tags || [])] } : { shiftId, keyword: "", emergency: false, note: "", tipCents: 0, tipMode: "perColleague", tags: [] };
   let next = false;
   openSheet({
     title: isNew ? "Neuer Einsatz" : "Einsatz bearbeiten",
@@ -502,6 +528,8 @@ function etMissionSheet(shiftId, existing) {
     build: (body, api) => {
       body.innerHTML = `<div id="etType"></div>
         <div class="section-header">Einsatzstichwort *</div><div id="etKw" class="et-kw"></div>
+        <div class="section-header">Tags</div><div id="etTags"></div>
+        <p class="section-footer">Eigene Markierungen, z. B. EVM – in der Auswertung zählbar.</p>
         <div class="section-header">Notiz</div><div id="etMNote"></div>
         ${tips ? `<div class="section-header">Trinkgeld</div>
           <div class="group"><div class="field"><label for="etTip">Betrag €</label><input id="etTip" type="text" inputmode="decimal" placeholder="0,00" value="${f.tipCents ? (f.tipCents / 100).toFixed(2).replace(".", ",") : ""}"></div></div>
@@ -517,6 +545,7 @@ function etMissionSheet(shiftId, existing) {
         label: "Stichwort", placeholder: "z. B. KTW liegend",
         onPick: (x) => { if (x && x.em != null && x.em !== f.emergency) { f.emergency = x.em; mkType(); } },
       }));
+      $("#etTags", body).append(etChipField("tag", f.tags, (l) => (f.tags = l), { label: "Tag", placeholder: "z. B. EVM + Enter", empty: "Keine Tags", prefix: "#" }));
       $("#etMNote", body).append(etNoteField(f.note, (v) => (f.note = v), "Denk daran: keine Patientendaten, keine Ortsangaben."));
       if (tips) {
         $("#etTip", body).addEventListener("input", (e) => { const v = parseFloat(e.target.value.replace(/[^\d,.-]/g, "").replace(",", ".")); f.tipCents = isNaN(v) ? 0 : Math.round(v * 100); });
@@ -645,11 +674,11 @@ function etMerge(data) {
 }
 function etExportCSV() {
   const d = ETB.load(), q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const rows = [["Dienstbeginn", "Dienstende", "Dauer (h)", "Ort", "Einsatzmittel", "Kollegen", "Stichwort", "Art", "Gemerkt", "Trinkgeld (€)", "Trinkgeld-Art", "Notiz Einsatz", "Notiz Dienst"]];
+  const rows = [["Dienstbeginn", "Dienstende", "Dauer (h)", "Ort", "Einsatzmittel", "Kollegen", "Stichwort", "Art", "Tags", "Gemerkt", "Trinkgeld (€)", "Trinkgeld-Art", "Notiz Einsatz", "Notiz Dienst"]];
   [...d.shifts].sort((a, c) => a.start.localeCompare(c.start)).forEach((s) => {
     const ms = ETB.missionsOf(s.id), base = [s.start.replace("T", " "), s.end.replace("T", " "), etNum(etHours(s), 2), s.location, s.unit, (s.colleagues || []).join(", ")];
-    if (!ms.length) rows.push([...base, "", "", "", "", "", "", s.note]);
-    ms.forEach((m) => rows.push([...base, m.keyword, m.emergency ? "Notfall" : "KT", m.highlight ? "ja" : "", m.tipCents ? (m.tipCents / 100).toFixed(2).replace(".", ",") : "", m.tipCents ? (m.tipMode === "total" ? "gesamt" : "pro Person") : "", m.note, s.note]));
+    if (!ms.length) rows.push([...base, "", "", "", "", "", "", "", s.note]);
+    ms.forEach((m) => rows.push([...base, m.keyword, m.emergency ? "Notfall" : "KT", (m.tags || []).join(", "), m.highlight ? "ja" : "", m.tipCents ? (m.tipCents / 100).toFixed(2).replace(".", ",") : "", m.tipCents ? (m.tipMode === "total" ? "gesamt" : "pro Person") : "", m.note, s.note]));
   });
   etSaveFile(`RD-Pocket-Einsaetze-${etIsoDay(new Date())}.csv`, "\ufeff" + rows.map((r) => r.map(q).join(";")).join("\r\n"), "text/csv");
 }
@@ -690,6 +719,7 @@ const ET_CSV_FIELDS = [
   ["colleagues", "Kollegen", ["kollegen", "kollege", "kolleginnen", "colleagues", "colleague", "team", "besatzung", "partner"]],
   ["keyword", "Einsatzstichwort", ["stichwort", "einsatzstichwort", "keyword", "einsatz", "mission", "einsatzart"]],
   ["emergency", "Art (Notfall / KT)", ["art", "typ", "type", "notfall", "emergency", "isemergency", "blaulicht"]],
+  ["tags", "Tags", ["tags", "tag", "markierung", "markierungen", "labels", "label"]],
   ["highlight", "Gemerkt / Highlight", ["highlight", "gemerkt", "favorit", "stern", "ishighlight", "highlighted"]],
   ["tip", "Trinkgeld (€)", ["trinkgeld", "trinkgeldeur", "tip", "tips", "tipamount"]],
   ["tipMode", "Trinkgeld-Art", ["trinkgeldart", "tipmode"]],
@@ -745,7 +775,7 @@ function etCsvBuild(rows, map) {
     if (kw) {
       const tipRaw = get(r, "tip").replace(/[^\d,.-]/g, ""), tip = tipRaw ? Math.round(parseFloat(tipRaw.replace(/\.(?=\d{3}\b)/g, "").replace(",", ".")) * 100) || 0 : 0;
       const artRaw = get(r, "emergency"), emergency = /^(kt|krankentransport|ktw|nein|no|false|0)$/i.test(artRaw.trim()) ? false : etTruthy(artRaw);
-      missions.push({ key, keyword: kw, emergency, highlight: etTruthy(get(r, "highlight")), tipCents: tip, tipMode: /gesamt|total/i.test(get(r, "tipMode")) ? "total" : "perColleague", note: get(r, "note") });
+      missions.push({ key, keyword: kw, emergency, tags: etCleanTags(get(r, "tags").split(/[,;|]/).map((x) => x.replace(/^\s*#/, ""))), highlight: etTruthy(get(r, "highlight")), tipCents: tip, tipMode: /gesamt|total/i.test(get(r, "tipMode")) ? "total" : "perColleague", note: get(r, "note") });
     }
   });
   return { shifts, missions, skipped };
@@ -940,7 +970,7 @@ function etHenriImportSheet(h, name) {
 /* Vorschläge verwalten */
 function etSuggestPage(p) {
   let kind = "keyword";
-  const KINDS = [["keyword", "Stichworte"], ["location", "Orte"], ["unit", "Fahrzeuge"], ["colleague", "Kollegen"]];
+  const KINDS = [["keyword", "Stichworte"], ["location", "Orte"], ["unit", "Fahrzeuge"], ["colleague", "Kollegen"], ["tag", "Tags"]];
   p.innerHTML = `<h1 class="large-title">Vorschläge</h1><p class="subtitle">Werden beim Tippen angeboten, sortiert nach Häufigkeit</p>`;
   const body = h(`<div></div>`);
   p.append(segmented(KINDS, kind, (k) => { kind = k; q = ""; swapBody(body, draw); }), body);

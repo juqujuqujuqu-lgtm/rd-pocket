@@ -1626,13 +1626,16 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v27";
+const APP_VERSION = "v28";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
    Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
    ===================================================================== */
 const CHANGELOG = [
+  { v: "v28", date: "13.12.2026", items: [
+    "Einsatztagebuch: Tags für Einsätze, z. B. #EVM – beim Einsatz unter „Tags“ setzen, in der Auswertung zählen und antippen für alle Einsätze mit diesem Tag",
+  ] },
   { v: "v27", date: "13.12.2026", items: [
     "Kliniken: DRK-Kinderklinik Siegen ergänzt (Abteilungen, Notfall-Kompetenzen, Telefon, Navigation)",
   ] },
