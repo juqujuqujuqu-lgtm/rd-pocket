@@ -150,6 +150,7 @@ function SIEGEN_HOSPITALS() {
     { name: "St. Marien-Krankenhaus Siegen", city: "Siegen", lat: 50.8791, lon: 8.0298 },
     { name: "Diakonie Klinikum Jung-Stilling", city: "Siegen", lat: 50.8517, lon: 8.0179 },
     { name: "Kreisklinikum Siegen", city: "Siegen-Weidenau", lat: 50.9030, lon: 8.0203 },
+    { name: "DRK-Kinderklinik Siegen", city: "Siegen", lat: 50.8660, lon: 8.0330 },
   ];
 }
 /* Fachabteilungen & Notfall-Kompetenzen (recherchiert 11/2026 von den Klinik-Websites, ohne Gewähr).
@@ -244,6 +245,16 @@ const HOSPITAL_INFO = {
     centers: ["Regionales Traumazentrum", "Überregionale Stroke Unit", "Lungenkrebszentrum", "Weaningzentrum"],
     phone: [["Herzkatheterlabor", "0271 705-601608"]],
     src: "klinikum-siegen.de",
+  },
+  "DRK-Kinderklinik Siegen": {
+    caps: { zna: { v: 1, d: "Kindernotfälle; kinderchirurgische Notfallambulanz" }, hkl: 0, stroke: 0, nch: 0,
+      paed: { v: 1, d: "reine Kinderklinik inkl. Kinderchirurgie und pädiatrischer Intensivmedizin" }, geb: { v: 0, d: "Perinatalzentrum Level 1 (Neonatologie), Geburtshilfe → Jung-Stilling" },
+      psych: { v: 1, d: "Kinder- und Jugendpsychiatrie" }, gefaess: 0, its: { v: 1, d: "Pädiatrische und neonatologische Intensivstation" } },
+    depts: ["Kinder- und Jugendmedizin (inkl. Neuropädiatrie)", "Neonatologie und Pädiatrische Intensivmedizin", "Kinderchirurgie, Kinderurologie und Kinderorthopädie", "Kinder- und Jugendpsychiatrie, -psychosomatik und -psychotherapie (inkl. Tagesklinik)"],
+    centers: ["Perinatalzentrum Level 1 (mit Diakonie Klinikum Jung-Stilling)"],
+    phone: [["Zentrale", "0271 2345-0"]],
+    note: "Angaben aus Klinikverzeichnissen (Deutsches Krankenhaus-Verzeichnis, klinikradar.de), bitte prüfen. Adresse: Wellersbergstraße 60, 57072 Siegen.",
+    src: "drk-kinderklinik.de",
   },
 };
 
