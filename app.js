@@ -93,6 +93,11 @@ if (!store.get("hospSiegen", false)) { // einmalig: Lich/Biedenkopf raus, Siegen
   SIEGEN_HOSPITALS().forEach((x) => { if (!hospitals.some((y) => y.name === x.name)) hospitals.push(x); });
   store.set("hospitalsV2", hospitals); store.set("hospSiegen", true);
 }
+if (!store.get("hospKiKli", false)) { // einmalig: DRK-Kinderklinik Siegen ergänzen
+  const k = DEFAULT_HOSPITALS.find((x) => x.name === "DRK-Kinderklinik Siegen");
+  if (k && !hospitals.some((y) => y.name === k.name)) hospitals.push({ ...k });
+  store.set("hospitalsV2", hospitals); store.set("hospKiKli", true);
+}
 let config = Object.assign({ theme: "auto", region: 144001 }, store.get("config", {}));
 const pzc = store.get("pzc", { rmi: null, age: "", infant: false, urg: null });
 let recentPzc = store.get("recentPzc", []);
@@ -1621,13 +1626,17 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v18";
+const APP_VERSION = "v19";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
    Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
    ===================================================================== */
 const CHANGELOG = [
+  { v: "v19", date: "13.12.2026", items: [
+    "Kliniken: DRK-Kinderklinik Siegen ergänzt (Abteilungen, Notfall-Kompetenzen, Telefon, Navigation)",
+    "Einsatztagebuch: Tags für Einsätze, z. B. #EVM – beim Einsatz unter „Tags“ setzen, in der Auswertung zählen und antippen für alle Einsätze mit diesem Tag",
+  ] },
   { v: "v18", date: "01.12.2026", items: [
     "Neuer Rechner: NEWS2-Score (Schemata → Rechner) mit Bewertung und Sprung zum Sepsis-Algorithmus",
     "Algorithmen: Unterstrichene Scores und Schemata wie GCS, NEWS2, ABCDE, SAMPLER oder 4 H's & HITS antippen – öffnet direkt den passenden Rechner bzw. das Schema",
