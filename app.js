@@ -1484,7 +1484,11 @@ function openSettings() {
           <div class="group"><div class="cell tappable" id="sFeedback"><div class="grow"><div class="t" style="color:var(--blue)">Rückmeldung senden …</div><div class="s">Verbesserungsvorschlag, Fehler oder veraltete Informationen</div></div><span class="chev">›</span></div></div>
           <div class="section-header">Über</div>
           <div class="group"><div class="cell tappable" id="sWhatsNew"><div class="grow"><div class="t" style="color:var(--blue)">Neuigkeiten anzeigen</div><div class="s">Was sich mit dem letzten Update geändert hat</div></div><span class="chev">›</span></div>
-            <div class="cell tappable" id="sNews"><div class="grow"><div class="t" style="color:var(--blue)">Willkommensseite anzeigen</div><div class="s">RD Pocket ${esc(APP_VERSION)}</div></div><span class="chev">›</span></div></div>
+            <div class="cell tappable" id="sNews"><div class="grow"><div class="t" style="color:var(--blue)">Willkommensseite anzeigen</div><div class="s">RD Pocket ${esc(APP_VERSION)}</div></div><span class="chev">›</span></div>
+            <label class="cell switch-cell"><div class="grow"><div class="t">Anonyme Nutzungszählung</div>
+              <div class="s">Zählt beim Öffnen anonym mit, wie viele die App nutzen</div></div>
+              <input type="checkbox" class="ios-switch" id="sStats" ${config.noStats ? "" : "checked"}></label></div>
+          <p class="section-footer">Über GoatCounter (Open Source), ohne Cookies und ohne Geräte-Kennung. Übertragen werden nur App-Version, Bildschirmgröße und Browser – keine Eingaben, keine Nummern, keine Einsätze.</p>
           <div class="section-header">Beta</div>
           <div class="group">
             <label class="cell switch-cell"><div class="grow"><div class="t">Einsatztagebuch <span class="dev-tag">Beta</span></div>
@@ -1505,6 +1509,7 @@ function openSettings() {
         const ts = segmented([["auto", "Automatisch"], ["dark", "Dunkel"], ["light", "Hell"]], config.theme, (k) => { config.theme = k; store.set("config", config); applyTheme(); });
         ts.style.margin = "0"; $("#sTheme", body).append(ts);
         $("#sFeedback", body).addEventListener("click", feedbackSheet);
+        $("#sStats", body).addEventListener("change", (e) => { config.noStats = !e.target.checked; store.set("config", config); haptic(); });
         $("#sEtb", body).addEventListener("change", (e) => {
           config.etbBeta = e.target.checked; store.set("config", config); haptic();
           const vis = applyTabVisibility();
@@ -1626,7 +1631,7 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v19";
+const APP_VERSION = "v20";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
@@ -1828,11 +1833,31 @@ function hospitalSheet(index, refresh) {
 }
 
 /* =====================================================================
+   NUTZUNGSZÄHLUNG (GoatCounter) – anonym, ohne Cookies, ohne Geräte-ID.
+   Ein Aufruf beim Öffnen der App (und erneut, wenn sie nach ≥ 1 h aus dem
+   Hintergrund zurückkommt). Auswertung: https://<GC_CODE>.goatcounter.com
+   Abschaltbar unter Einstellungen → Über → „Anonyme Nutzungszählung“.
+   ===================================================================== */
+const GC_CODE = "rd-pocket";
+let gcLast = 0;
+function countVisit() {
+  if (config.noStats || !navigator.onLine || !/^https:$/.test(location.protocol) || /^(localhost|127\.|192\.168\.)/.test(location.hostname)) return;
+  if (Date.now() - gcLast < 3600e3) return;
+  gcLast = Date.now();
+  const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  const base = location.pathname.replace(/[^/]*$/, "").replace(/^\/rd-pocket/, "") || "/";
+  const q = new URLSearchParams({ p: base + (standalone ? "app" : "browser"), t: `RD Pocket ${APP_VERSION} (${standalone ? "Home-Bildschirm" : "Browser"})`, r: "", s: `${screen.width},${screen.height},${devicePixelRatio || 1}`, rnd: Math.random().toString(36).slice(2) });
+  try { new Image().src = `https://${GC_CODE}.goatcounter.com/count?${q}`; } catch {}
+}
+
+/* =====================================================================
    Start
    ===================================================================== */
 if (!applyTabVisibility().includes(ui.tab)) ui.tab = "tools";
 showTab(ui.tab, { animate: false });
 setTimeout(() => { whatsNew(); welcome(); }, 300);
+setTimeout(countVisit, 1500);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") countVisit(); });
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((reg) => {
