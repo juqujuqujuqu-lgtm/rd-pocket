@@ -1638,9 +1638,6 @@ const APP_VERSION = "v20";
    Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
    ===================================================================== */
 const CHANGELOG = [
-  { v: "v20", date: "18.12.2026", items: [
-    "Anonyme Nutzungszählung (ohne Cookies, ohne Geräte-Kennung) – abschaltbar unter Einstellungen → Über",
-  ] },
   { v: "v19", date: "13.12.2026", items: [
     "Kliniken: DRK-Kinderklinik Siegen ergänzt (Abteilungen, Notfall-Kompetenzen, Telefon, Navigation)",
     "Einsatztagebuch: Tags für Einsätze, z. B. #EVM – beim Einsatz unter „Tags“ setzen, in der Auswertung zählen und antippen für alle Einsätze mit diesem Tag",
