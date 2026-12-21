@@ -1,5 +1,5 @@
 // Offline-Cache für RD Pocket TEST (eigener Cache, löscht nur rdpocket-test-*). Version erhöhen, wenn Dateien geändert werden.
-const CACHE = "rdpocket-test-v20";
+const CACHE = "rdpocket-test-v22";
 const FILES = ["./", "index.html", "styles.css", "app.js", "data.js", "algos-k.js", "algos-m.js", "algos-v.js", "algo.js", "signals.js", "sosi.js", "einsaetze.js",
   "manifest.webmanifest", "icon-180.png", "icon-512.png"];
 // Originalseiten (orig/*.jpg) werden beim ersten Ansehen bzw. über „offline speichern“ in den Cache gelegt.
@@ -15,7 +15,7 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request, { cache: "no-cache" }).then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return r; })
+    fetch(e.request, { cache: "no-cache" }).then((r) => { if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); } return r; })
       .catch(() => caches.match(e.request, { ignoreSearch: true }))
   );
 });

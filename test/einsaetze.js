@@ -123,7 +123,7 @@ const etKpi = (label, val, { icon = EI.chart, tone = "blue", sub = "" } = {}) =>
 function etWeekGrid(shifts) {
   const now = new Date(), monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
   const weeks = 26, counts = new Array(weeks).fill(0);
-  shifts.forEach((s) => { const w = Math.floor((monday - etDate(s.start)) / (7 * 864e5)) + 1; const i = weeks - 1 - (etDate(s.start) >= monday ? 0 : w); if (i >= 0 && i < weeks) counts[i]++; });
+  shifts.forEach((s) => { const w = Math.ceil((monday - etDate(s.start)) / (7 * 864e5)); const i = weeks - 1 - (etDate(s.start) >= monday ? 0 : w); if (i >= 0 && i < weeks) counts[i]++; });
   const max = Math.max(1, ...counts);
   return `<div class="et-weeks" aria-label="Dienste pro Woche, letzte 26 Wochen">${counts.map((c) => `<i style="--l:${c ? 0.25 + 0.75 * (c / max) : 0}" title="${c} Dienste"></i>`).join("")}</div>
     <div class="et-weeks-l"><span>vor 6 Monaten</span><span>diese Woche</span></div>`;
@@ -548,7 +548,7 @@ function etMissionSheet(shiftId, existing) {
       $("#etTags", body).append(etChipField("tag", f.tags, (l) => (f.tags = l), { label: "Tag", placeholder: "z. B. EVM + Enter", empty: "Keine Tags", prefix: "#" }));
       $("#etMNote", body).append(etNoteField(f.note, (v) => (f.note = v), "Denk daran: keine Patientendaten, keine Ortsangaben."));
       if (tips) {
-        $("#etTip", body).addEventListener("input", (e) => { const v = parseFloat(e.target.value.replace(/[^\d,.-]/g, "").replace(",", ".")); f.tipCents = isNaN(v) ? 0 : Math.round(v * 100); });
+        $("#etTip", body).addEventListener("input", (e) => { let t = e.target.value.replace(/[^\d,.-]/g, ""); if (t.includes(",")) t = t.replace(/\./g, "").replace(",", "."); const v = parseFloat(t); f.tipCents = isNaN(v) ? 0 : Math.round(v * 100); });
         const tm = segmented([["perColleague", "Pro Person"], ["total", "Gesamt fürs Team"]], f.tipMode, (k) => (f.tipMode = k));
         tm.style.margin = "0"; $("#etTipMode", body).append(tm);
       }
