@@ -9,7 +9,13 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const h = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const store = {
   get(k, d) { try { const v = localStorage.getItem("rdpt_" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem("rdpt_" + k, JSON.stringify(v)); } catch {} },
+  set(k, v) {
+    try { localStorage.setItem("rdpt_" + k, JSON.stringify(v)); return true; }
+    catch { // meist: Speicher voll – nicht still verschlucken
+      if (Date.now() - (store._warned || 0) > 5000) { store._warned = Date.now(); setTimeout(() => toast("Speichern fehlgeschlagen – Gerätespeicher voll?"), 0); }
+      return false;
+    }
+  },
 };
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -805,6 +811,10 @@ async function cprStart() {
   cancelAnimationFrame(cpr.raf); cpr.raf = requestAnimationFrame(drawLoop);
   try { cpr.wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
 }
+// iOS gibt die Display-Sperre beim App-Wechsel frei → bei laufender Reanimation neu anfordern
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState === "visible" && cpr.running) { try { cpr.wakeLock = await navigator.wakeLock?.request("screen"); } catch {} }
+});
 function cprStop() {
   cpr.running = false; clearInterval(cpr.timer); cancelAnimationFrame(cpr.raf);
   try { cpr.wakeLock?.release(); } catch {} cpr.wakeLock = null;
@@ -1064,14 +1074,16 @@ function renderKlinik(el) {
     toast("Standort wird bestimmt …");
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
+        // nur neu zeichnen, solange die Klinikliste noch zu sehen ist (nicht nach Wechsel zu „PZC erstellen“)
+        const showing = () => el.isConnected && ui.tab === "pzc" && ui.pzcSeg === "klinik";
         lastPos = { lat: pos.coords.latitude, lon: pos.coords.longitude }; lastRoute = null;
-        renderKlinik(el); toast("Fahrstrecken werden berechnet …");
+        if (showing()) renderKlinik(el); toast("Fahrstrecken werden berechnet …");
         lastRoute = await fetchRoutes(lastPos);
-        if (el.isConnected) renderKlinik(el);
+        if (showing()) renderKlinik(el);
         if (!lastRoute) return toast("Fahrstrecke nicht verfügbar – Luftlinie");
         if (config.devSosi) {
           lastSosi = await sosiForAll(lastPos, hospitals);
-          if (el.isConnected) renderKlinik(el);
+          if (showing()) renderKlinik(el);
         }
       },
       () => toast("Standortfreigabe fehlt"), { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
@@ -1111,6 +1123,7 @@ RENDER.kinder = (p) => {
     store.set("kidAge", { val: $("#kAge", p).value, unit });
     $$("#kTable tr", p).forEach((r) => r.classList.remove("hl"));
     if (isNaN(val)) { out.innerHTML = ""; return; }
+    if (val < 0) { out.innerHTML = `<p class="section-footer">Bitte ein Alter ab 0 eingeben.</p>`; return; }
     const years = unit === "M" ? val / 12 : val, months = unit === "M" ? val : val * 12;
     const est = months < 12 ? 0.5 * months + 4 : years <= 5 ? 2 * years + 8 : 3 * years + 7;
     const kgIn = parseFloat($("#kKg", p).value), kg = !isNaN(kgIn) && kgIn > 0 ? kgIn : est;
@@ -1233,7 +1246,7 @@ function renderMap(p, head) {
   const txt = h(`<div class="cell"><div class="grow s" style="margin:0"></div></div>`);
   const upd = () => {
     store.set("mapcalc", st);
-    if (st.dia > st.sys) { $(".val", res).textContent = "–"; $(".grow", txt).textContent = "Diastole größer als Systole – Werte prüfen"; return; }
+    if (st.dia > st.sys) { $(".val", res).textContent = "–"; $(".grow", txt).textContent = "Diastole größer als Systole – Werte prüfen"; $(".grow", txt).style.color = "var(--orange)"; return; }
     const m = st.dia + (st.sys - st.dia) / 3;
     $(".val", res).textContent = `${deNum(m, 1)} mmHg`;
     const [c, t] = m < 65 ? ["var(--red)", "Erniedrigt – Organperfusion gefährdet"] : m > 105 ? ["var(--orange)", "Erhöht"] : ["var(--green)", "Im Zielbereich (65–105 mmHg)"];
@@ -1589,7 +1602,7 @@ function openSettings() {
             if (!(await confirmSheet({ title: "Daten übernehmen?", message: `${what} durch die eingefügten Daten ersetzt.`, action: "Ersetzen" }))) return;
             if (hasNum) {
               const L = LISTS.nummern; L.items = d.contacts; L.groups = Array.isArray(d.groups) ? d.groups : [...CONTACT_GROUPS]; L.save();
-              if (Array.isArray(d.hospitals)) hospitals = d.hospitals; if (d.region) config.region = d.region;
+              if (Array.isArray(d.hospitals)) { hospitals = d.hospitals; lastRoute = null; lastSosi = null; } if (d.region) config.region = d.region;
               store.set("hospitalsV2", hospitals); store.set("config", config);
             }
             if (hasCodes) { const L = LISTS.codes; L.items = d.codes; L.groups = Array.isArray(d.codeGroups) ? d.codeGroups : []; L.save(); }
@@ -1599,8 +1612,8 @@ function openSettings() {
         $("#sWhatsNew", body)?.addEventListener("click", () => { api.close(); setTimeout(() => whatsNew({ force: true }), 350); });
         $("#sNews", body)?.addEventListener("click", () => { api.close(); setTimeout(() => welcome({ force: true }), 350); });
         $("#sReset", body)?.addEventListener("click", async () => {
-          if (!(await confirmSheet({ title: "Alles zurücksetzen?", message: "Alle eigenen Nummern, Schlüsselcodes, Kliniken und Einstellungen werden gelöscht. Das lässt sich nicht rückgängig machen.", action: "Alles löschen" }))) return;
-          Object.keys(localStorage).filter((k) => k.startsWith("rdpt_")).forEach((k) => localStorage.removeItem(k));
+          if (!(await confirmSheet({ title: "Alles zurücksetzen?", message: "Alle eigenen Nummern, Schlüsselcodes, Kliniken und Einstellungen werden gelöscht. Das lässt sich nicht rückgängig machen. Das Einsatztagebuch bleibt erhalten – es hat im Reiter „Einsätze“ unter ⋯ eine eigene Löschfunktion.", action: "Alles löschen" }))) return;
+          Object.keys(localStorage).filter((k) => k.startsWith("rdpt_") && k !== "rdpt_etb").forEach((k) => localStorage.removeItem(k));
           location.reload();
         });
       };
@@ -1665,7 +1678,7 @@ function renderHospital(p, index, refreshList) {
       lastSosi = lastSosi.map((e) => (e ? { ...e, ...rescale(e) } : e)); refreshList(); draw(); toast("Fahrzeit gespeichert");
     });
     $("#hNote", p).addEventListener("change", (e) => { hospitals[index].note = e.target.value.trim(); store.set("hospitalsV2", hospitals); toast("Notiz gespeichert"); });
-    $("#hEdit", p).addEventListener("click", () => hospitalSheet(index, () => { refreshList(); if (hospitals[index]) { Object.assign(x, hospitals[index]); draw(); } else popPage(); }));
+    $("#hEdit", p).addEventListener("click", () => hospitalSheet(index, (r) => { refreshList(); if (!r?.deleted && hospitals[index]) { Object.assign(x, hospitals[index]); draw(); } else popPage(); }));
   };
   draw();
 }
@@ -1673,13 +1686,19 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v30";
+const APP_VERSION = "v31";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
    Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
    ===================================================================== */
 const CHANGELOG = [
+  { v: "v31", date: "21.12.2026", items: [
+    "Fehler behoben: „Alles zurücksetzen“ löscht das Einsatztagebuch nicht mehr mit",
+    "Kliniken: Nach dem Löschen einer Klinik auf ihrer Seite geht es zurück zur Liste; Fahrzeiten werden nach Änderungen neu berechnet",
+    "Hinweis, wenn der Gerätespeicher voll ist und nicht gespeichert werden konnte",
+    "Kleinere Korrekturen: CPR-Metronom hält das Display auch nach einem App-Wechsel an, MAD- und Kinder-Rechner, Wochenraster und Trinkgeld im Einsatztagebuch",
+  ] },
   { v: "v30", date: "21.12.2026", items: [
     "Einstellungen aufgeräumt: vier Unterpunkte – Funktionen und Design, Kliniken und IVENA, Daten teilen und sichern, Über und Rückmeldung",
   ] },
@@ -1745,7 +1764,7 @@ function whatsNew({ force = false } = {}) {
   const items = [...new Set(entries.flatMap((e) => e.items))];
   if (!items.length) { markSeen(); return; }
   const vers = entries.map((e) => e.v).sort((a, b) => verNum(a) - verNum(b));
-  const kicker = vers.length > 1 ? `Updates ${vers[0]} – ${vers[vers.length - 1]}` : `Update · ${APP_VERSION}`;
+  const kicker = vers.length > 1 ? `Updates ${vers[0]} – ${vers[vers.length - 1]}` : `Update · ${vers[0]}`;
   $$(".wn-banner").forEach((b) => b.remove());
   const el = h(`<div class="wn-banner" role="dialog" aria-label="Neuigkeiten">
       <div class="wn-grab" aria-hidden="true"></div>
@@ -1880,6 +1899,8 @@ function hospitalSheet(index, refresh) {
       const lat = parseFloat(String(x.lat).replace(",", ".")), lon = parseFloat(String(x.lon).replace(",", "."));
       if (!x.name.trim() || isNaN(lat) || isNaN(lon)) { toast("Name und Koordinaten angeben"); return false; }
       const v = { name: x.name.trim(), city: x.city.trim(), lat, lon, ...(x.note ? { note: x.note } : {}) };
+      // Fahrstrecken gehören zu Position und Reihenfolge der Kliniken – bei neuen Koordinaten neu berechnen lassen
+      if (isNew || v.lat !== hospitals[index].lat || v.lon !== hospitals[index].lon) { lastRoute = null; lastSosi = null; }
       if (isNew) hospitals.push(v); else hospitals[index] = v;
       store.set("hospitalsV2", hospitals); refresh(); if (ui.tab === "pzc" && ui.pzcSeg === "klinik") showTab("pzc", { animate: false });
     },
@@ -1896,7 +1917,7 @@ function hospitalSheet(index, refresh) {
       [["hN", "name"], ["hC", "city"], ["hLat", "lat"], ["hLon", "lon"]].forEach(([id, f]) => $("#" + id, body).addEventListener("input", (e) => (x[f] = e.target.value)));
       $("#hDel", body)?.addEventListener("click", async () => {
         if (!(await confirmSheet({ title: `„${hospitals[index].name}“ löschen?`, action: "Klinik löschen" }))) return;
-        hospitals.splice(index, 1); store.set("hospitalsV2", hospitals); refresh(); api.close();
+        hospitals.splice(index, 1); store.set("hospitalsV2", hospitals); lastRoute = null; lastSosi = null; refresh({ deleted: true }); api.close();
       });
     },
   });
