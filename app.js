@@ -9,7 +9,13 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const h = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const store = {
   get(k, d) { try { const v = localStorage.getItem("rdp_" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem("rdp_" + k, JSON.stringify(v)); } catch {} },
+  set(k, v) {
+    try { localStorage.setItem("rdp_" + k, JSON.stringify(v)); return true; }
+    catch { // meist: Speicher voll – nicht still verschlucken
+      if (Date.now() - (store._warned || 0) > 5000) { store._warned = Date.now(); setTimeout(() => toast("Speichern fehlgeschlagen – Gerätespeicher voll?"), 0); }
+      return false;
+    }
+  },
 };
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -805,6 +811,10 @@ async function cprStart() {
   cancelAnimationFrame(cpr.raf); cpr.raf = requestAnimationFrame(drawLoop);
   try { cpr.wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
 }
+// iOS gibt die Display-Sperre beim App-Wechsel frei → bei laufender Reanimation neu anfordern
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState === "visible" && cpr.running) { try { cpr.wakeLock = await navigator.wakeLock?.request("screen"); } catch {} }
+});
 function cprStop() {
   cpr.running = false; clearInterval(cpr.timer); cancelAnimationFrame(cpr.raf);
   try { cpr.wakeLock?.release(); } catch {} cpr.wakeLock = null;
@@ -1064,14 +1074,16 @@ function renderKlinik(el) {
     toast("Standort wird bestimmt …");
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
+        // nur neu zeichnen, solange die Klinikliste noch zu sehen ist (nicht nach Wechsel zu „PZC erstellen“)
+        const showing = () => el.isConnected && ui.tab === "pzc" && ui.pzcSeg === "klinik";
         lastPos = { lat: pos.coords.latitude, lon: pos.coords.longitude }; lastRoute = null;
-        renderKlinik(el); toast("Fahrstrecken werden berechnet …");
+        if (showing()) renderKlinik(el); toast("Fahrstrecken werden berechnet …");
         lastRoute = await fetchRoutes(lastPos);
-        if (el.isConnected) renderKlinik(el);
+        if (showing()) renderKlinik(el);
         if (!lastRoute) return toast("Fahrstrecke nicht verfügbar – Luftlinie");
         if (config.devSosi) {
           lastSosi = await sosiForAll(lastPos, hospitals);
-          if (el.isConnected) renderKlinik(el);
+          if (showing()) renderKlinik(el);
         }
       },
       () => toast("Standortfreigabe fehlt"), { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
@@ -1111,6 +1123,7 @@ RENDER.kinder = (p) => {
     store.set("kidAge", { val: $("#kAge", p).value, unit });
     $$("#kTable tr", p).forEach((r) => r.classList.remove("hl"));
     if (isNaN(val)) { out.innerHTML = ""; return; }
+    if (val < 0) { out.innerHTML = `<p class="section-footer">Bitte ein Alter ab 0 eingeben.</p>`; return; }
     const years = unit === "M" ? val / 12 : val, months = unit === "M" ? val : val * 12;
     const est = months < 12 ? 0.5 * months + 4 : years <= 5 ? 2 * years + 8 : 3 * years + 7;
     const kgIn = parseFloat($("#kKg", p).value), kg = !isNaN(kgIn) && kgIn > 0 ? kgIn : est;
@@ -1233,7 +1246,7 @@ function renderMap(p, head) {
   const txt = h(`<div class="cell"><div class="grow s" style="margin:0"></div></div>`);
   const upd = () => {
     store.set("mapcalc", st);
-    if (st.dia > st.sys) { $(".val", res).textContent = "–"; $(".grow", txt).textContent = "Diastole größer als Systole – Werte prüfen"; return; }
+    if (st.dia > st.sys) { $(".val", res).textContent = "–"; $(".grow", txt).textContent = "Diastole größer als Systole – Werte prüfen"; $(".grow", txt).style.color = "var(--orange)"; return; }
     const m = st.dia + (st.sys - st.dia) / 3;
     $(".val", res).textContent = `${deNum(m, 1)} mmHg`;
     const [c, t] = m < 65 ? ["var(--red)", "Erniedrigt – Organperfusion gefährdet"] : m > 105 ? ["var(--orange)", "Erhöht"] : ["var(--green)", "Im Zielbereich (65–105 mmHg)"];
@@ -1450,16 +1463,36 @@ function renderCalc(p, c) {
 /* =====================================================================
    EINSTELLUNGEN (Sheet)
    ===================================================================== */
+/* Einstellungen sind in Unterpunkte gegliedert: Startseite mit vier Punkten,
+   Antippen öffnet die Unterseite im selben Sheet (der Pfeil oben links führt zurück). */
+const SETTINGS_PAGES = [
+  ["design", "Funktionen und Design", "Darstellung, Reiter, Beta und Entwicklung"],
+  ["kliniken", "Kliniken und IVENA", "IVENA-Gebiet und Kliniken für die Navigation"],
+  ["daten", "Daten teilen und sichern", "Nummern, Kliniken und Codes teilen, zurücksetzen"],
+  ["ueber", "Über und Rückmeldung", "Rückmeldung, Neuigkeiten, Nutzungszählung"],
+];
 function openSettings() {
   openSheet({
     title: "Einstellungen",
     build: (body, api) => {
-      const draw = () => {
-        body.innerHTML = `
-          <div class="section-header">IVENA</div>
-          <div class="group"><div class="field"><label for="sRegion">Gebiet</label>
-            <select id="sRegion">${IVENA_REGIONS.map(([id, n]) => `<option value="${id}" ${id === config.region ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div></div>
-          <p class="section-footer">Wird beim Öffnen von IVENA vorausgewählt.</p>
+      let page = null, rootScroll = 0;
+      const head = body.parentElement.querySelector(".sheet-head"), headTitle = $(".h", head);
+      const backSlot = h(`<div style="justify-self:start;display:flex"></div>`);
+      head.children[0].replaceWith(backSlot);
+      const setHead = () => {
+        const entry = SETTINGS_PAGES.find(([k]) => k === page);
+        headTitle.textContent = entry ? entry[1] : "Einstellungen";
+        backSlot.replaceChildren(...(entry ? [navButton({ icon: ICON.back, aria: "Zurück zu den Einstellungen", onClick: () => go(null) })] : []));
+      };
+      const go = (to) => {
+        const forward = to != null;
+        if (forward) rootScroll = body.scrollTop;
+        page = to; setHead(); draw();
+        body.scrollTop = forward ? 0 : rootScroll;
+        if (!reducedMotion()) body.animate([{ transform: `translateX(${forward ? 30 : -30}%)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" });
+      };
+      const pages = {
+        design: () => `
           <div class="section-header">Darstellung</div>
           <div id="sTheme"></div>
           <div class="section-header">Reiter</div>
@@ -1470,25 +1503,6 @@ function openSettings() {
               <input type="checkbox" class="ios-switch" data-tabsw="${t}" ${on ? "checked" : ""} ${fixed ? "disabled" : ""}></label>`;
           }).join("")}</div>
           <p class="section-footer">Ausgeblendete Reiter verschwinden nur aus der Leiste – deine Daten darin bleiben gespeichert und sind nach dem Einblenden wieder da.</p>
-          <div class="section-header">Kliniken für Navigation</div>
-          <div class="group" id="sHosp">${hospitals.map((x, i) => `<div class="cell tappable" data-h="${i}"><div class="grow"><div class="t">${esc(x.name || "Ohne Namen")}</div><div class="s">${esc(x.city)}</div></div><span class="chev">›</span></div>`).join("")}
-            <div class="cell tappable" data-h="new"><div class="grow t" style="color:var(--blue)">Klinik hinzufügen …</div></div></div>
-          <div class="section-header">Mit Kolleg:innen teilen</div>
-          <div class="group">
-            <div class="cell tappable" id="sExp"><div class="grow t" style="color:var(--blue)">Nummern & Kliniken kopieren</div></div>
-            <div class="cell tappable" id="sExpCodes"><div class="grow t" style="color:var(--blue)">Schlüsselcodes kopieren</div></div>
-            <div class="cell tappable" id="sImp"><div class="grow t" style="color:var(--blue)">Aus Zwischenablage einfügen</div></div>
-          </div>
-          <p class="section-footer">Kopierte Daten z. B. per Messenger schicken – der Empfänger fügt sie hier ein. Schlüsselcodes werden getrennt geteilt, damit sie nicht versehentlich mitgehen.</p>
-          <div class="section-header">Rückmeldung</div>
-          <div class="group"><div class="cell tappable" id="sFeedback"><div class="grow"><div class="t" style="color:var(--blue)">Rückmeldung senden …</div><div class="s">Verbesserungsvorschlag, Fehler oder veraltete Informationen</div></div><span class="chev">›</span></div></div>
-          <div class="section-header">Über</div>
-          <div class="group"><div class="cell tappable" id="sWhatsNew"><div class="grow"><div class="t" style="color:var(--blue)">Neuigkeiten anzeigen</div><div class="s">Was sich mit dem letzten Update geändert hat</div></div><span class="chev">›</span></div>
-            <div class="cell tappable" id="sNews"><div class="grow"><div class="t" style="color:var(--blue)">Willkommensseite anzeigen</div><div class="s">RD Pocket ${esc(APP_VERSION)}</div></div><span class="chev">›</span></div>
-            <label class="cell switch-cell"><div class="grow"><div class="t">Anonyme Nutzungszählung</div>
-              <div class="s">Zählt beim Öffnen anonym mit, wie viele die App nutzen</div></div>
-              <input type="checkbox" class="ios-switch" id="sStats" ${config.noStats ? "" : "checked"}></label></div>
-          <p class="section-footer">Über GoatCounter (Open Source), ohne Cookies und ohne Geräte-Kennung. Übertragen werden nur App-Version, Bildschirmgröße und Browser – keine Eingaben, keine Nummern, keine Einsätze.</p>
           <div class="section-header">Beta</div>
           <div class="group">
             <label class="cell switch-cell"><div class="grow"><div class="t">Einsatztagebuch <span class="dev-tag">Beta</span></div>
@@ -1504,13 +1518,54 @@ function openSettings() {
             ${config.devSosi ? `<div class="cell tappable" id="sSosiReset"><div class="grow"><div class="t" style="color:var(--blue)">Kalibrierung zurücksetzen</div><div class="s">${sosiCalib().n} eingetragene Fahrten</div></div></div>` : ""}
           </div>
           <p class="section-footer">Grobe Schätzung, noch in Entwicklung. Grundlage: OpenStreetMap-Routing und Ampeln aus OpenStreetMap. Durch eingetragene echte Fahrzeiten (Klinik-Detailseite) wird sie genauer.</p>
+`,
+        kliniken: () => `
+          <div class="section-header">IVENA</div>
+          <div class="group"><div class="field"><label for="sRegion">Gebiet</label>
+            <select id="sRegion">${IVENA_REGIONS.map(([id, n]) => `<option value="${id}" ${id === config.region ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div></div>
+          <p class="section-footer">Wird beim Öffnen von IVENA vorausgewählt.</p>
+          <div class="section-header">Kliniken für Navigation</div>
+          <div class="group" id="sHosp">${hospitals.map((x, i) => `<div class="cell tappable" data-h="${i}"><div class="grow"><div class="t">${esc(x.name || "Ohne Namen")}</div><div class="s">${esc(x.city)}</div></div><span class="chev">›</span></div>`).join("")}
+            <div class="cell tappable" data-h="new"><div class="grow t" style="color:var(--blue)">Klinik hinzufügen …</div></div></div>
+`,
+        daten: () => `
+          <div class="section-header">Mit Kolleg:innen teilen</div>
+          <div class="group">
+            <div class="cell tappable" id="sExp"><div class="grow t" style="color:var(--blue)">Nummern & Kliniken kopieren</div></div>
+            <div class="cell tappable" id="sExpCodes"><div class="grow t" style="color:var(--blue)">Schlüsselcodes kopieren</div></div>
+            <div class="cell tappable" id="sImp"><div class="grow t" style="color:var(--blue)">Aus Zwischenablage einfügen</div></div>
+          </div>
+          <p class="section-footer">Kopierte Daten z. B. per Messenger schicken – der Empfänger fügt sie hier ein. Schlüsselcodes werden getrennt geteilt, damit sie nicht versehentlich mitgehen.</p>
           <div class="group" style="margin-top:1.5rem"><div class="cell tappable" id="sReset"><div class="grow t" style="color:var(--red)">Alles zurücksetzen</div></div></div>
-          <p class="disclaimer">RD Pocket ist eine private Merkhilfe und kein Medizinprodukt. Alle Angaben ohne Gewähr – maßgeblich sind die SOPs und Vorgaben des ÄLRD Lahn-Dill.</p>`;
-        const ts = segmented([["auto", "Automatisch"], ["dark", "Dunkel"], ["light", "Hell"]], config.theme, (k) => { config.theme = k; store.set("config", config); applyTheme(); });
-        ts.style.margin = "0"; $("#sTheme", body).append(ts);
-        $("#sFeedback", body).addEventListener("click", feedbackSheet);
-        $("#sStats", body).addEventListener("change", (e) => { config.noStats = !e.target.checked; store.set("config", config); haptic(); });
-        $("#sEtb", body).addEventListener("change", (e) => {
+`,
+        ueber: () => `
+          <div class="section-header">Rückmeldung</div>
+          <div class="group"><div class="cell tappable" id="sFeedback"><div class="grow"><div class="t" style="color:var(--blue)">Rückmeldung senden …</div><div class="s">Verbesserungsvorschlag, Fehler oder veraltete Informationen</div></div><span class="chev">›</span></div></div>
+          <div class="section-header">Über</div>
+          <div class="group"><div class="cell tappable" id="sWhatsNew"><div class="grow"><div class="t" style="color:var(--blue)">Neuigkeiten anzeigen</div><div class="s">Was sich mit dem letzten Update geändert hat</div></div><span class="chev">›</span></div>
+            <div class="cell tappable" id="sNews"><div class="grow"><div class="t" style="color:var(--blue)">Willkommensseite anzeigen</div><div class="s">RD Pocket ${esc(APP_VERSION)}</div></div><span class="chev">›</span></div>
+            <label class="cell switch-cell"><div class="grow"><div class="t">Anonyme Nutzungszählung</div>
+              <div class="s">Zählt beim Öffnen anonym mit, wie viele die App nutzen</div></div>
+              <input type="checkbox" class="ios-switch" id="sStats" ${config.noStats ? "" : "checked"}></label></div>
+          <p class="section-footer">Über GoatCounter (Open Source), ohne Cookies und ohne Geräte-Kennung. Übertragen werden nur App-Version, Bildschirmgröße und Browser – keine Eingaben, keine Nummern, keine Einsätze.</p>
+          <p class="disclaimer">RD Pocket ist eine private Merkhilfe und kein Medizinprodukt. Alle Angaben ohne Gewähr – maßgeblich sind die SOPs und Vorgaben des ÄLRD Lahn-Dill.</p>
+`,
+      };
+      const draw = () => {
+        body.innerHTML = page ? pages[page]() : `
+          <div class="group" style="margin-top:.75rem">${SETTINGS_PAGES.map(([k, t, sub]) => `<div class="cell tappable" data-spage="${k}" role="button" tabindex="0"><div class="grow"><div class="t">${esc(t)}</div><div class="s">${esc(sub)}</div></div><span class="chev">›</span></div>`).join("")}</div>
+          <p class="disclaimer">RD Pocket ${esc(APP_VERSION)} · private Merkhilfe, kein Medizinprodukt.</p>`;
+        if (page === "design") {
+          const ts = segmented([["auto", "Automatisch"], ["dark", "Dunkel"], ["light", "Hell"]], config.theme, (k) => { config.theme = k; store.set("config", config); applyTheme(); });
+          ts.style.margin = "0"; $("#sTheme", body).append(ts);
+        }
+        $$("[data-spage]", body).forEach((c) => {
+          c.addEventListener("click", () => { haptic(); go(c.dataset.spage); });
+          c.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(c.dataset.spage); } });
+        });
+        $("#sFeedback", body)?.addEventListener("click", feedbackSheet);
+        $("#sStats", body)?.addEventListener("change", (e) => { config.noStats = !e.target.checked; store.set("config", config); haptic(); });
+        $("#sEtb", body)?.addEventListener("change", (e) => {
           config.etbBeta = e.target.checked; store.set("config", config); haptic();
           const vis = applyTabVisibility();
           if (config.etbBeta) { try { navigator.storage?.persist?.(); } catch {} toast("Reiter „Einsätze“ ist jetzt rechts unten"); }
@@ -1523,7 +1578,7 @@ function openSettings() {
           const vis = applyTabVisibility();
           if (!vis.includes(ui.tab)) showTab("tools", { animate: false });
         }));
-        $("#sSosi", body).addEventListener("change", (e) => {
+        $("#sSosi", body)?.addEventListener("change", (e) => {
           config.devSosi = e.target.checked; store.set("config", config); lastSosi = null; draw();
           if (ui.tab === "pzc") showTab("pzc", { animate: false });
         });
@@ -1531,11 +1586,11 @@ function openSettings() {
           if (!(await confirmSheet({ title: "Kalibrierung zurücksetzen?", message: "Alle eingetragenen Fahrzeiten werden gelöscht.", action: "Zurücksetzen" }))) return;
           store.set("sosiCal", []); draw();
         });
-        $("#sRegion", body).addEventListener("change", (e) => { config.region = Number(e.target.value); store.set("config", config); if (ui.tab === "pzc") showTab("pzc", { animate: false }); });
+        $("#sRegion", body)?.addEventListener("change", (e) => { config.region = Number(e.target.value); store.set("config", config); if (ui.tab === "pzc") showTab("pzc", { animate: false }); });
         $$("[data-h]", body).forEach((c) => c.addEventListener("click", () => hospitalSheet(c.dataset.h === "new" ? null : +c.dataset.h, draw)));
-        $("#sExp", body).addEventListener("click", () => copy(JSON.stringify({ rdpocket: 2, contacts: LISTS.nummern.items, groups: LISTS.nummern.groups, hospitals, region: config.region })));
-        $("#sExpCodes", body).addEventListener("click", () => copy(JSON.stringify({ rdpocket: 2, codes: LISTS.codes.items, codeGroups: LISTS.codes.groups })));
-        $("#sImp", body).addEventListener("click", async () => {
+        $("#sExp", body)?.addEventListener("click", () => copy(JSON.stringify({ rdpocket: 2, contacts: LISTS.nummern.items, groups: LISTS.nummern.groups, hospitals, region: config.region })));
+        $("#sExpCodes", body)?.addEventListener("click", () => copy(JSON.stringify({ rdpocket: 2, codes: LISTS.codes.items, codeGroups: LISTS.codes.groups })));
+        $("#sImp", body)?.addEventListener("click", async () => {
           let txt = ""; try { txt = await navigator.clipboard.readText(); } catch {}
           if (!txt) txt = (await askText({ title: "Daten einfügen", multiline: true, placeholder: "Kopierte RD-Pocket-Daten hier einfügen", confirmLabel: "Weiter" })) || "";
           if (!txt) return;
@@ -1547,18 +1602,18 @@ function openSettings() {
             if (!(await confirmSheet({ title: "Daten übernehmen?", message: `${what} durch die eingefügten Daten ersetzt.`, action: "Ersetzen" }))) return;
             if (hasNum) {
               const L = LISTS.nummern; L.items = d.contacts; L.groups = Array.isArray(d.groups) ? d.groups : [...CONTACT_GROUPS]; L.save();
-              if (Array.isArray(d.hospitals)) hospitals = d.hospitals; if (d.region) config.region = d.region;
+              if (Array.isArray(d.hospitals)) { hospitals = d.hospitals; lastRoute = null; lastSosi = null; } if (d.region) config.region = d.region;
               store.set("hospitalsV2", hospitals); store.set("config", config);
             }
             if (hasCodes) { const L = LISTS.codes; L.items = d.codes; L.groups = Array.isArray(d.codeGroups) ? d.codeGroups : []; L.save(); }
             toast("Übernommen"); draw(); showTab(ui.tab, { animate: false });
           } catch { toast("Keine gültigen RD-Pocket-Daten"); }
         });
-        $("#sWhatsNew", body).addEventListener("click", () => { api.close(); setTimeout(() => whatsNew({ force: true }), 350); });
-        $("#sNews", body).addEventListener("click", () => { api.close(); setTimeout(() => welcome({ force: true }), 350); });
-        $("#sReset", body).addEventListener("click", async () => {
-          if (!(await confirmSheet({ title: "Alles zurücksetzen?", message: "Alle eigenen Nummern, Schlüsselcodes, Kliniken und Einstellungen werden gelöscht. Das lässt sich nicht rückgängig machen.", action: "Alles löschen" }))) return;
-          Object.keys(localStorage).filter((k) => k.startsWith("rdp_")).forEach((k) => localStorage.removeItem(k));
+        $("#sWhatsNew", body)?.addEventListener("click", () => { api.close(); setTimeout(() => whatsNew({ force: true }), 350); });
+        $("#sNews", body)?.addEventListener("click", () => { api.close(); setTimeout(() => welcome({ force: true }), 350); });
+        $("#sReset", body)?.addEventListener("click", async () => {
+          if (!(await confirmSheet({ title: "Alles zurücksetzen?", message: "Alle eigenen Nummern, Schlüsselcodes, Kliniken und Einstellungen werden gelöscht. Das lässt sich nicht rückgängig machen. Das Einsatztagebuch bleibt erhalten – es hat im Reiter „Einsätze“ unter ⋯ eine eigene Löschfunktion.", action: "Alles löschen" }))) return;
+          Object.keys(localStorage).filter((k) => k.startsWith("rdp_") && k !== "rdp_etb").forEach((k) => localStorage.removeItem(k));
           location.reload();
         });
       };
@@ -1623,7 +1678,7 @@ function renderHospital(p, index, refreshList) {
       lastSosi = lastSosi.map((e) => (e ? { ...e, ...rescale(e) } : e)); refreshList(); draw(); toast("Fahrzeit gespeichert");
     });
     $("#hNote", p).addEventListener("change", (e) => { hospitals[index].note = e.target.value.trim(); store.set("hospitalsV2", hospitals); toast("Notiz gespeichert"); });
-    $("#hEdit", p).addEventListener("click", () => hospitalSheet(index, () => { refreshList(); if (hospitals[index]) { Object.assign(x, hospitals[index]); draw(); } else popPage(); }));
+    $("#hEdit", p).addEventListener("click", () => hospitalSheet(index, (r) => { refreshList(); if (!r?.deleted && hospitals[index]) { Object.assign(x, hospitals[index]); draw(); } else popPage(); }));
   };
   draw();
 }
@@ -1631,13 +1686,20 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v20";
+const APP_VERSION = "v21";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
    Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
    ===================================================================== */
 const CHANGELOG = [
+  { v: "v21", date: "21.12.2026", items: [
+    "Einstellungen aufgeräumt: vier Unterpunkte – Funktionen und Design, Kliniken und IVENA, Daten teilen und sichern, Über und Rückmeldung",
+    "Fehler behoben: „Alles zurücksetzen“ löscht das Einsatztagebuch nicht mehr mit",
+    "Kliniken: Nach dem Löschen einer Klinik auf ihrer Seite geht es zurück zur Liste; Fahrzeiten werden nach Änderungen neu berechnet",
+    "Hinweis, wenn der Gerätespeicher voll ist und nicht gespeichert werden konnte",
+    "Kleinere Korrekturen: CPR-Metronom hält das Display auch nach einem App-Wechsel an, MAD- und Kinder-Rechner, Wochenraster und Trinkgeld im Einsatztagebuch",
+  ] },
   { v: "v19", date: "13.12.2026", items: [
     "Kliniken: DRK-Kinderklinik Siegen ergänzt (Abteilungen, Notfall-Kompetenzen, Telefon, Navigation)",
     "Einsatztagebuch: Tags für Einsätze, z. B. #EVM – beim Einsatz unter „Tags“ setzen, in der Auswertung zählen und antippen für alle Einsätze mit diesem Tag",
@@ -1675,7 +1737,7 @@ function whatsNew({ force = false } = {}) {
   const items = [...new Set(entries.flatMap((e) => e.items))];
   if (!items.length) { markSeen(); return; }
   const vers = entries.map((e) => e.v).sort((a, b) => verNum(a) - verNum(b));
-  const kicker = vers.length > 1 ? `Updates ${vers[0]} – ${vers[vers.length - 1]}` : `Update · ${APP_VERSION}`;
+  const kicker = vers.length > 1 ? `Updates ${vers[0]} – ${vers[vers.length - 1]}` : `Update · ${vers[0]}`;
   $$(".wn-banner").forEach((b) => b.remove());
   const el = h(`<div class="wn-banner" role="dialog" aria-label="Neuigkeiten">
       <div class="wn-grab" aria-hidden="true"></div>
@@ -1810,6 +1872,8 @@ function hospitalSheet(index, refresh) {
       const lat = parseFloat(String(x.lat).replace(",", ".")), lon = parseFloat(String(x.lon).replace(",", "."));
       if (!x.name.trim() || isNaN(lat) || isNaN(lon)) { toast("Name und Koordinaten angeben"); return false; }
       const v = { name: x.name.trim(), city: x.city.trim(), lat, lon, ...(x.note ? { note: x.note } : {}) };
+      // Fahrstrecken gehören zu Position und Reihenfolge der Kliniken – bei neuen Koordinaten neu berechnen lassen
+      if (isNew || v.lat !== hospitals[index].lat || v.lon !== hospitals[index].lon) { lastRoute = null; lastSosi = null; }
       if (isNew) hospitals.push(v); else hospitals[index] = v;
       store.set("hospitalsV2", hospitals); refresh(); if (ui.tab === "pzc" && ui.pzcSeg === "klinik") showTab("pzc", { animate: false });
     },
@@ -1826,7 +1890,7 @@ function hospitalSheet(index, refresh) {
       [["hN", "name"], ["hC", "city"], ["hLat", "lat"], ["hLon", "lon"]].forEach(([id, f]) => $("#" + id, body).addEventListener("input", (e) => (x[f] = e.target.value)));
       $("#hDel", body)?.addEventListener("click", async () => {
         if (!(await confirmSheet({ title: `„${hospitals[index].name}“ löschen?`, action: "Klinik löschen" }))) return;
-        hospitals.splice(index, 1); store.set("hospitalsV2", hospitals); refresh(); api.close();
+        hospitals.splice(index, 1); store.set("hospitalsV2", hospitals); lastRoute = null; lastSosi = null; refresh({ deleted: true }); api.close();
       });
     },
   });
