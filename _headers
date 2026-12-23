@@ -1,0 +1,10 @@
+# Cloudflare Pages (rd-pocket.de). „no-transform“ verhindert, dass Cloudflare sein Statistik-Skript
+# in die Seiten einfügt – gezählt wird nur über GoatCounter (siehe app.js). GitHub Pages ignoriert diese Datei.
+/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/test/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/test/index.html
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
