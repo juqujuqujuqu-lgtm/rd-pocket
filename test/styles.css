@@ -771,3 +771,9 @@ button.et-tag::after { content: ""; position: absolute; inset: -.6rem -.15rem; }
 .mv-step .btn { margin-top: .7rem; }
 .mv-n { flex: none; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--blue); color: #fff; display: grid; place-items: center; font-size: .875rem; font-weight: 700; }
 .wc-move { background: var(--cell); border-radius: var(--radius); padding: .8rem 1rem; margin-top: 1rem; }
+
+/* App teilen */
+.sh-qr { background: #fff; border-radius: var(--radius); width: min(17rem, 75vw); margin: .75rem auto 0; padding: .25rem; }
+.sh-qr svg { display: block; width: 100%; height: auto; fill: #000; }
+.sh-link { text-align: center; font-size: 1.375rem; font-weight: 700; margin: .9rem 0 .25rem; -webkit-user-select: text; user-select: text; }
+.sh-hint { text-align: center; color: var(--label-2); font-size: .9375rem; line-height: 1.4; margin: 0 .5rem 1rem; }
