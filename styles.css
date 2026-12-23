@@ -594,8 +594,8 @@ input[type=range].ios::-moz-range-thumb { width: 2.4rem; height: 1.6rem; border:
 .et-filterbar svg { width: 1.15rem; height: 1.15rem; fill: none; stroke: var(--et-red-text); stroke-width: 2; stroke-linejoin: round; flex: none; }
 .et-filterbar .chev { color: var(--label-3); font-weight: 600; }
 .et-check input { width: 1.25rem; height: 1.25rem; accent-color: var(--red); flex: none; margin: 0; }
-.et-sfield + .et-sfield { margin-top: .6rem; }
-.et-sugg { display: flex; gap: .4rem; overflow-x: auto; padding: .5rem .1rem 0; scrollbar-width: none; }
+.et-sfield + .et-sfield, #etUnit { margin-top: .9rem; } /* Vorschläge nicht direkt ans nächste Feld */
+.et-sugg { display: flex; gap: .4rem; overflow-x: auto; padding: .55rem .1rem .1rem; scrollbar-width: none; }
 .et-sugg::-webkit-scrollbar { display: none; }
 .et-sugg .chip { flex: none; white-space: nowrap; font-size: .875rem; padding: .35rem .75rem; color: var(--label); }
 .et-sugg .et-dot { margin: 0 .35rem 0 0; }
@@ -603,7 +603,13 @@ input[type=range].ios::-moz-range-thumb { width: 2.4rem; height: 1.6rem; border:
 .et-dt { gap: .4rem; }
 .et-dt label { width: 3.6rem; }
 .et-dt input[type="date"] { min-width: 7.5rem; }
-.et-presets .chip { font-size: .875rem; font-variant-numeric: tabular-nums; color: var(--label); }
+.et-presets .chip, .et-days .chip { font-size: .875rem; font-variant-numeric: tabular-nums; color: var(--label); }
+.et-presets .chip.sel, .et-days .chip.sel { background: var(--blue); color: #fff; }
+.et-presets { margin-top: .7rem; }
+.et-tt .et-time:first-of-type { margin-left: auto; }
+.et-dash { color: var(--label-2); font-size: .9375rem; flex: none; }
+.et-addnote { display: flex; align-items: center; gap: .35rem; margin-top: 1.25rem; padding-left: .25rem; }
+.et-addm-s { text-align: center; font-size: .8125rem; color: var(--label-2); margin: .45rem 0 0; }
 .et-note { min-height: 6rem; }
 .et-count { text-align: right; font-size: .75rem; color: var(--label-2); margin: .25rem .4rem 0; font-variant-numeric: tabular-nums; }
 .et-csv-sum { background: color-mix(in srgb, var(--green) 14%, var(--cell)); border-radius: var(--radius); padding: .7rem 1rem; font-size: .9375rem; }
