@@ -1686,13 +1686,18 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v31";
+const APP_VERSION = "v32";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
    Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
    ===================================================================== */
 const CHANGELOG = [
+  { v: "v32", date: "23.12.2026", items: [
+    "Einsatztagebuch: Tags sind überall antippbar und zeigen alle Einsätze mit diesem Tag über alle Jahre",
+    "Einsatztagebuch: Die Auswertung lässt sich nach Tags filtern",
+    "Einsatztagebuch: Beim erneuten Import (Henri oder CSV) werden vorhandene Dienste erkannt – wahlweise nur Neues hinzufügen oder Vorhandenes aktualisieren. Tags bleiben dabei erhalten",
+  ] },
   { v: "v31", date: "21.12.2026", items: [
     "Fehler behoben: „Alles zurücksetzen“ löscht das Einsatztagebuch nicht mehr mit",
     "Kliniken: Nach dem Löschen einer Klinik auf ihrer Seite geht es zurück zur Liste; Fahrzeiten werden nach Änderungen neu berechnet",
