@@ -516,7 +516,7 @@ input[type=range].ios::-moz-range-thumb { width: 2.4rem; height: 1.6rem; border:
 .cap-row.no .t, .cap-row.unk .t { color: var(--label-2); }
 .cap-row.unk .cap-sym { background: transparent; color: var(--label-3); box-shadow: inset 0 0 0 1.5px var(--label-3); }
 
-/* ============ Einsatztagebuch (Beta) ============ */
+/* ============ Einsatztagebuch (Alpha) ============ */
 :root { --et-red-text: #ff6961; }
 :root[data-theme="light"] { --et-red-text: #d70015; }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --et-red-text: #d70015; } }
@@ -608,7 +608,6 @@ input[type=range].ios::-moz-range-thumb { width: 2.4rem; height: 1.6rem; border:
 .et-presets { margin-top: .7rem; }
 .et-tt .et-time:first-of-type { margin-left: auto; }
 .et-dash { color: var(--label-2); font-size: .9375rem; flex: none; }
-.et-addnote { display: flex; align-items: center; gap: .35rem; margin-top: 1.25rem; padding-left: .25rem; }
 .et-addm-s { text-align: center; font-size: .8125rem; color: var(--label-2); margin: .45rem 0 0; }
 .et-note { min-height: 6rem; }
 .et-count { text-align: right; font-size: .75rem; color: var(--label-2); margin: .25rem .4rem 0; font-variant-numeric: tabular-nums; }

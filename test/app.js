@@ -150,7 +150,7 @@ const TITLES = { nummern: "Nummern", codes: "Schlüsselcodes", algo: "Algorithme
 if (ui.tab === "kinder") { ui.tab = "schema"; ui.schemaSeg = "kinder"; store.set("tab", "schema"); }
 /* Reiter ein-/ausblenden (Einstellungen). „Tools“ bleibt immer sichtbar. Daten bleiben beim Ausblenden erhalten. */
 const FIXED_TABS = ["tools"];
-// Beta „Einsatztagebuch“: Reiter „Einsätze“ ganz rechts, nur wenn in den Einstellungen aktiviert
+// Alpha „Einsatztagebuch“: Reiter „Einsätze“ ganz rechts, nur wenn in den Einstellungen aktiviert
 const visibleTabs = () => [...TABS.filter((t) => FIXED_TABS.includes(t) || !(config.hiddenTabs || []).includes(t)), ...(config.etbBeta ? ["etb"] : [])];
 function applyTabVisibility() {
   const vis = visibleTabs();
@@ -1472,7 +1472,7 @@ function renderCalc(p, c) {
 /* Einstellungen sind in Unterpunkte gegliedert: Startseite mit vier Punkten,
    Antippen öffnet die Unterseite im selben Sheet (der Pfeil oben links führt zurück). */
 const SETTINGS_PAGES = [
-  ["design", "Funktionen und Design", "Darstellung, Reiter, Beta und Entwicklung"],
+  ["design", "Funktionen und Design", "Darstellung, Reiter, Alpha und Entwicklung"],
   ["kliniken", "Kliniken und IVENA", "IVENA-Gebiet und Kliniken für die Navigation"],
   ["daten", "Daten teilen und sichern", "Alles sichern und übernehmen, teilen, zurücksetzen"],
   ["ueber", "Über und Rückmeldung", "Rückmeldung, Neuigkeiten, Nutzungszählung"],
@@ -1509,9 +1509,9 @@ function openSettings() {
               <input type="checkbox" class="ios-switch" data-tabsw="${t}" ${on ? "checked" : ""} ${fixed ? "disabled" : ""}></label>`;
           }).join("")}</div>
           <p class="section-footer">Ausgeblendete Reiter verschwinden nur aus der Leiste – deine Daten darin bleiben gespeichert und sind nach dem Einblenden wieder da.</p>
-          <div class="section-header">Beta</div>
+          <div class="section-header">Alpha</div>
           <div class="group">
-            <label class="cell switch-cell"><div class="grow"><div class="t">Einsatztagebuch <span class="dev-tag">Beta</span></div>
+            <label class="cell switch-cell"><div class="grow"><div class="t">Einsatztagebuch <span class="dev-tag">Alpha</span></div>
               <div class="s">Dienste und Einsätze festhalten, Highlights und Statistik. Zeigt rechts unten den Reiter „Einsätze“.</div></div>
               <input type="checkbox" class="ios-switch" id="sEtb" ${config.etbBeta ? "checked" : ""}></label>
           </div>
@@ -1849,7 +1849,7 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v37";
+const APP_VERSION = "v38";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal

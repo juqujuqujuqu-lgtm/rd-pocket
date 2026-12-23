@@ -1,6 +1,6 @@
 "use strict";
 /* =====================================================================
-   EINSATZTAGEBUCH (Beta) – Dienste, Einsätze, Highlights, Statistik
+   EINSATZTAGEBUCH (Alpha) – Dienste, Einsätze, Highlights, Statistik
    Eigener Nachbau der Kernfunktionen von Henri, im RD-Pocket-Stil.
    Daten nur lokal (localStorage, Schlüssel „etb“), Backup als Datei.
    Wird nach app.js geladen und nutzt dessen Helfer (store, h, esc, pushPage …).
@@ -21,6 +21,7 @@ const EI = {
   unit: '<svg viewBox="0 0 24 24" class="et-ic"><path d="M2.5 16.5V8.5h11v8M13.5 11h4l3 3v2.5h-3"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/><path d="M6 12.5h3M7.5 11v3"/></svg>',
   people: '<svg viewBox="0 0 24 24" class="et-ic"><circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c.6-3.3 3-5 6-5s5.4 1.7 6 5M16 5.2a3 3 0 0 1 0 5.6M18 14.8c1.7.6 2.9 2.1 3.2 4.2"/></svg>',
   clock: '<svg viewBox="0 0 24 24" class="et-ic"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+  note: '<svg viewBox="0 0 24 24" class="et-ic"><path d="M6 3.5h8.5L19 8v12.5H6z"/><path d="M14 3.5V8h5M9 12.5h7M9 16h5"/></svg>',
   tag: '<svg viewBox="0 0 24 24" class="et-ic"><path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.7 6.7a1.4 1.4 0 0 1-2 0z"/><circle cx="8" cy="8" r="1.5"/></svg>',
   filter: '<svg viewBox="0 0 24 24"><path d="M3.5 5h17l-6.5 7.5V19l-4 1.5v-8z"/></svg>',
   more: '<svg viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18.5" cy="12" r="1.4"/></svg>',
@@ -149,7 +150,7 @@ function renderEtb(p) {
     { icon: EI.more, aria: "Einsatztagebuch-Einstellungen", onClick: () => pushPage(etSettingsPage, detailNav("Einstellungen", "Einsätze")) },
   ]));
   ETB.load();
-  p.innerHTML = `<h1 class="large-title">Einsätze <span class="dev-tag">Beta</span></h1>`;
+  p.innerHTML = `<h1 class="large-title">Einsätze <span class="dev-tag">Alpha</span></h1>`;
   const body = h(`<div></div>`);
   const seg = segmented([["home", "Jahr"], ["shifts", "Dienste"], ["hl", "Gemerkt"], ["stats", "Auswertung"]], etUi.seg, (k) => { etUi.seg = k; swapBody(body, draw); });
   const draw = (b) => {
@@ -398,7 +399,7 @@ function etShiftDetail(p, id) {
       ${s.location ? `<div class="cell">${EI.pin}<span class="grow t">${esc(s.location)}</span></div>` : ""}
       ${s.unit ? `<div class="cell">${EI.unit}<span class="grow t">${esc(s.unit)}</span></div>` : ""}
       ${s.colleagues?.length ? `<div class="cell">${EI.people}<div class="grow et-chips">${s.colleagues.map((c) => `<span class="et-chip">${esc(c)}</span>`).join("")}</div></div>` : ""}
-      ${s.note ? `<div class="cell"><span class="grow s et-pre">${esc(s.note)}</span></div>` : ""}
+      <div class="cell tappable et-noterow" id="etNoteEdit" role="button">${EI.note}${s.note ? `<span class="grow s et-pre">${esc(s.note)}</span>` : `<span class="grow t" style="color:var(--blue)">Notiz hinzufügen</span>`}</div>
     </div>
     <div class="section-header">Einsätze</div>
     <div class="group">
@@ -410,6 +411,7 @@ function etShiftDetail(p, id) {
     </div>`;
   etBindTagChips(p, "Dienst");
   $("#etAddM", p).addEventListener("click", () => etMissionSheet(id));
+  $("#etNoteEdit", p).addEventListener("click", () => etShiftSheet(ETB.shift(id), { focusNote: true }));
   $$("[data-m]", p).forEach((r) => r.addEventListener("click", (e) => { if (e.target.closest("[data-star]")) return; etMissionSheet(id, ETB.load().missions.find((m) => m.id === r.dataset.m)); }));
   $$("[data-star]", p).forEach((b) => b.addEventListener("click", (e) => {
     e.stopPropagation(); haptic();
@@ -474,7 +476,7 @@ function etTimePresets() {
   return [...new Set([...learned, "06:00–18:00", "18:00–06:00", "07:00–19:00", "19:00–07:00"])].slice(0, 4);
 }
 
-function etShiftSheet(existing) {
+function etShiftSheet(existing, { focusNote = false } = {}) {
   const isNew = !existing;
   const today = etIsoDay(new Date());
   const last = [...ETB.load().shifts].sort((a, c) => c.created?.localeCompare(a.created || "") || 0)[0];
@@ -514,7 +516,7 @@ function etShiftSheet(existing) {
         <div class="chips et-presets">${etTimePresets().map((t) => `<button type="button" class="chip" data-p="${t}">${t}</button>`).join("")}</div>
         <div class="section-header">Wo und womit</div><div id="etLoc"></div><div id="etUnit"></div>
         <div class="section-header">Kollegen</div><div id="etColl"></div>
-        <div id="etNoteWrap">${f.note ? `<div class="section-header">Notiz</div><div id="etNote"></div>` : `<button type="button" class="linkbtn et-addnote" id="etNoteAdd">+ Notiz hinzufügen</button>`}</div>
+        <div class="section-header">Notiz</div><div id="etNote"></div>
         ${isNew ? "" : `<button class="btn tinted-red block" id="etDel" style="margin-top:1.5rem">Dienst löschen</button>`}`;
       const dur = () => {
         const s = `${f.startD}T${f.startT}`, e = `${f.endD}T${f.endT}`, hrs = etHours({ start: s, end: e });
@@ -535,15 +537,11 @@ function etShiftSheet(existing) {
       $("#etED", body)?.addEventListener("change", (e) => { if (!e.target.value) return; f.endD = e.target.value; dur(); });
       $$("[data-day]", body).forEach((c) => c.addEventListener("click", () => { f.startD = plus(etIsoDay(new Date()), +c.dataset.day); keep(); sync(); haptic(); }));
       $$("[data-p]", body).forEach((c) => c.addEventListener("click", () => { [f.startT, f.endT] = c.dataset.p.split("–"); keep(); sync(); haptic(); }));
-      const mkNote = () => $("#etNote", body).append(etNoteField(f.note, (v) => (f.note = v), "Notiz zum Dienst (optional)"));
-      $("#etNoteAdd", body)?.addEventListener("click", () => {
-        $("#etNoteWrap", body).innerHTML = `<div class="section-header">Notiz</div><div id="etNote"></div>`;
-        mkNote(); $("#etNote textarea", body)?.focus();
-      });
       $("#etLoc", body).append(etSuggestField("location", f.location, (v) => (f.location = v), { label: "Ort", placeholder: "z. B. Wetzlar" }));
       $("#etUnit", body).append(etSuggestField("unit", f.unit, (v) => (f.unit = v), { label: "Einsatzmittel", placeholder: "z. B. RTW, KF, F7" }));
       $("#etColl", body).append(etColleagueField(f.colleagues, (l) => (f.colleagues = l)));
-      if (f.note) mkNote();
+      $("#etNote", body).append(etNoteField(f.note, (v) => (f.note = v), "z. B. Besonderheiten, Wetter, Übergabe – keine Patientendaten"));
+      if (focusNote) setTimeout(() => { const ta = $("#etNote textarea", body); if (ta) { ta.scrollIntoView({ block: "center" }); ta.focus(); } }, 450);
       $("#etDel", body)?.addEventListener("click", async () => {
         const n = ETB.missionsOf(existing.id).length;
         if (!(await confirmSheet({ title: "Dienst löschen?", message: n ? `Der Dienst und seine ${n} ${n === 1 ? "Einsatz" : "Einsätze"} werden gelöscht.` : "Der Dienst wird gelöscht.", action: "Löschen" }))) return;
@@ -636,7 +634,7 @@ function etSettingsPage(p) {
         <div class="cell tappable" id="etSug"><div class="grow"><div class="t">Vorschläge verwalten</div><div class="s">Stichworte, Orte, Einsatzmittel, Kollegen</div></div><span class="chev">›</span></div>
       </div>
       <div class="group" style="margin-top:1.75rem"><div class="cell tappable" id="etWipe"><div class="grow t" style="color:var(--red)">Alle Einsatzdaten löschen …</div></div></div>
-      <p class="section-footer">Die Beta lässt sich unter Einstellungen → Beta wieder ausblenden. Deine Einträge bleiben dabei erhalten.</p>`;
+      <p class="section-footer">Das Einsatztagebuch lässt sich unter Einstellungen → Funktionen und Design wieder ausblenden. Deine Einträge bleiben dabei erhalten.</p>`;
     $("#etBS", p).addEventListener("click", etBackupSave);
     $("#etBL", p).addEventListener("click", () => $("#etFile", p).click());
     $("#etFile", p).addEventListener("change", async (e) => { const file = e.target.files[0]; e.target.value = ""; if (file) etBackupRestore(await file.text()); });
