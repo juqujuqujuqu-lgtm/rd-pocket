@@ -18,6 +18,11 @@ const store = {
     }
   },
 };
+/* Umzug: die App läuft unter rd-pocket.de; die GitHub-Adresse bleibt vorerst erreichbar und führt durch den Umzug */
+const NEW_URL = "https://rd-pocket.de/"; // Testseite: https://rd-pocket.de/test/
+const ON_OLD_HOST = /\.github\.io$/.test(location.hostname);
+const ON_NEW_HOST = location.hostname === "rd-pocket.de";
+const isStandalone = () => !!navigator.standalone || matchMedia("(display-mode: standalone)").matches;
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
@@ -1563,6 +1568,8 @@ function openSettings() {
       };
       const draw = () => {
         body.innerHTML = page ? pages[page]() : `
+          ${ON_OLD_HOST ? `<div class="group" style="margin-top:.75rem"><div class="cell tappable" id="sMove" role="button"><div class="grow"><div class="t" style="color:var(--blue)">RD Pocket ist umgezogen</div><div class="s">Neue Adresse: ${esc(NEW_URL.replace(/^https:\/\/|\/$/g, ""))} – so nimmst du alles mit</div></div><span class="chev">›</span></div></div>` : ""}
+          <div class="group" style="margin-top:.75rem"><div class="cell tappable" id="sShare" role="button" tabindex="0"><div class="grow"><div class="t" style="color:var(--blue)">RD Pocket teilen</div><div class="s">QR-Code und Link für Kolleg:innen</div></div><span class="chev">›</span></div></div>
           <div class="group" style="margin-top:.75rem">${SETTINGS_PAGES.map(([k, t, sub]) => `<div class="cell tappable" data-spage="${k}" role="button" tabindex="0"><div class="grow"><div class="t">${esc(t)}</div><div class="s">${esc(sub)}</div></div><span class="chev">›</span></div>`).join("")}</div>
           <p class="disclaimer">RD Pocket ${esc(APP_VERSION)} · private Merkhilfe, kein Medizinprodukt.</p>`;
         if (page === "design") {
@@ -1573,6 +1580,9 @@ function openSettings() {
           c.addEventListener("click", () => { haptic(); go(c.dataset.spage); });
           c.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(c.dataset.spage); } });
         });
+        $("#sMove", body)?.addEventListener("click", moveSheet);
+        $("#sShare", body)?.addEventListener("click", () => { haptic(); shareSheet(); });
+        $("#sShare", body)?.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); shareSheet(); } });
         $("#sFeedback", body)?.addEventListener("click", feedbackSheet);
         $("#sStats", body)?.addEventListener("change", (e) => { config.noStats = !e.target.checked; store.set("config", config); haptic(); });
         $("#sEtb", body)?.addEventListener("change", (e) => {
@@ -1648,7 +1658,7 @@ function openSettings() {
    dadurch automatisch dabei. Übernehmen ersetzt alles und startet die App neu.
    ===================================================================== */
 const ALL_APP = "RD Pocket Komplettsicherung";
-const ALL_SKIP = ["seenVersion", "welcomeSeen", "tab"]; // gehört zum Gerät, nicht zu den Daten
+const ALL_SKIP = ["seenVersion", "welcomeSeen", "tab", "moveHint"]; // gehört zum Gerät, nicht zu den Daten
 const allKeys = () => Object.keys(localStorage).filter((k) => k.startsWith(STORE_PREFIX)).map((k) => k.slice(STORE_PREFIX.length)).filter((k) => !ALL_SKIP.includes(k));
 const allObj = () => ({ app: ALL_APP, format: 1, version: APP_VERSION, exported: new Date().toISOString(), data: Object.fromEntries(allKeys().map((k) => [k, store.get(k, null)]).filter(([, v]) => v != null)) });
 function allCounts(d) {
@@ -1660,7 +1670,8 @@ function allMarkSaved() {
   ETB.d.settings.lastBackup = new Date().toISOString(); store.set("etb", ETB.d); etbRefresh();
 }
 async function allSave() {
-  if (await etSaveFile(`RD-Pocket-Alles-${etIsoDay(new Date())}.json`, JSON.stringify(allObj()), "application/json")) { allMarkSaved(); toast("Sicherung erstellt"); }
+  if (await etSaveFile(`RD-Pocket-Alles-${etIsoDay(new Date())}.json`, JSON.stringify(allObj()), "application/json")) { allMarkSaved(); toast("Sicherung erstellt"); return true; }
+  return false;
 }
 async function allCopy() {
   const txt = JSON.stringify(allObj());
@@ -1707,11 +1718,71 @@ function allRestore(text) {
         if (own && !(await confirmSheet({ title: "Vorhandene Daten ersetzen?", message: `Auf diesem Gerät stehen ${now["Schlüsselcodes"]} Schlüsselcodes und ${now["Dienste"]} Dienste. Sie werden durch die Sicherung ersetzt. Das lässt sich nicht rückgängig machen.`, action: "Ersetzen" }))) return;
         if (!allApply(o.data)) return toast("Nicht genug Speicher – deine bisherigen Daten sind unverändert", 4000);
         store.set("welcomeSeen", true);
+        if (!store.get("seenVersion", null)) store.set("seenVersion", APP_VERSION); // neue App: keine Neuigkeiten von früher zeigen
         try { sessionStorage.setItem(STORE_PREFIX + "restored", "1"); } catch {}
         location.reload();
       });
     },
   });
+}
+
+/* =====================================================================
+   APP TEILEN – QR-Code und Link. Der Code ist fest hinterlegt (funktioniert offline)
+   und gehört zu SHARE_URL: bei neuer Adresse neu erzeugen.
+   ===================================================================== */
+const SHARE_URL = "https://rd-pocket.de";
+const SHARE_QR = "M0 0h7v1h-7zM8 0h2v1h-2zM12 0h1v1h-1zM14 0h1v1h-1zM16 0h1v1h-1zM18 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM11 1h1v1h-1zM13 1h2v1h-2zM18 1h1v1h-1zM24 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM9 2h3v1h-3zM15 2h2v1h-2zM18 2h1v1h-1zM20 2h3v1h-3zM24 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM11 3h3v1h-3zM18 3h1v1h-1zM20 3h3v1h-3zM24 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM9 4h2v1h-2zM12 4h1v1h-1zM16 4h1v1h-1zM18 4h1v1h-1zM20 4h3v1h-3zM24 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM12 5h1v1h-1zM14 5h1v1h-1zM16 5h1v1h-1zM18 5h1v1h-1zM24 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h7v1h-7zM9 7h2v1h-2zM12 7h1v1h-1zM16 7h1v1h-1zM1 8h1v1h-1zM6 8h4v1h-4zM11 8h5v1h-5zM17 8h1v1h-1zM23 8h2v1h-2zM5 9h1v1h-1zM8 9h1v1h-1zM11 9h1v1h-1zM14 9h2v1h-2zM19 9h5v1h-5zM0 10h1v1h-1zM3 10h2v1h-2zM6 10h1v1h-1zM8 10h1v1h-1zM10 10h1v1h-1zM12 10h1v1h-1zM14 10h5v1h-5zM20 10h2v1h-2zM23 10h2v1h-2zM3 11h1v1h-1zM5 11h1v1h-1zM9 11h2v1h-2zM12 11h1v1h-1zM14 11h2v1h-2zM18 11h1v1h-1zM21 11h1v1h-1zM24 11h1v1h-1zM0 12h3v1h-3zM5 12h2v1h-2zM9 12h2v1h-2zM12 12h3v1h-3zM16 12h3v1h-3zM24 12h1v1h-1zM0 13h5v1h-5zM9 13h3v1h-3zM13 13h1v1h-1zM15 13h2v1h-2zM19 13h1v1h-1zM23 13h1v1h-1zM0 14h1v1h-1zM2 14h1v1h-1zM6 14h1v1h-1zM8 14h1v1h-1zM10 14h3v1h-3zM15 14h3v1h-3zM19 14h3v1h-3zM23 14h2v1h-2zM0 15h1v1h-1zM2 15h2v1h-2zM5 15h1v1h-1zM7 15h1v1h-1zM10 15h3v1h-3zM14 15h6v1h-6zM21 15h2v1h-2zM24 15h1v1h-1zM0 16h1v1h-1zM3 16h1v1h-1zM6 16h1v1h-1zM9 16h1v1h-1zM14 16h7v1h-7zM22 16h1v1h-1zM8 17h1v1h-1zM14 17h1v1h-1zM16 17h1v1h-1zM20 17h1v1h-1zM0 18h7v1h-7zM8 18h1v1h-1zM11 18h1v1h-1zM13 18h2v1h-2zM16 18h1v1h-1zM18 18h1v1h-1zM20 18h1v1h-1zM24 18h1v1h-1zM0 19h1v1h-1zM6 19h1v1h-1zM10 19h2v1h-2zM15 19h2v1h-2zM20 19h1v1h-1zM24 19h1v1h-1zM0 20h1v1h-1zM2 20h3v1h-3zM6 20h1v1h-1zM10 20h1v1h-1zM12 20h9v1h-9zM22 20h3v1h-3zM0 21h1v1h-1zM2 21h3v1h-3zM6 21h1v1h-1zM10 21h2v1h-2zM13 21h1v1h-1zM15 21h1v1h-1zM17 21h2v1h-2zM23 21h2v1h-2zM0 22h1v1h-1zM2 22h3v1h-3zM6 22h1v1h-1zM10 22h2v1h-2zM13 22h2v1h-2zM16 22h2v1h-2zM21 22h2v1h-2zM24 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM8 23h2v1h-2zM12 23h3v1h-3zM16 23h1v1h-1zM18 23h3v1h-3zM24 23h1v1h-1zM0 24h7v1h-7zM11 24h3v1h-3zM16 24h3v1h-3zM21 24h1v1h-1zM24 24h1v1h-1z";
+function shareSheet() {
+  openSheet({
+    title: "RD Pocket teilen",
+    build: (body) => {
+      body.innerHTML = `<div class="sh-qr"><svg viewBox="-4 -4 33 33" role="img" aria-label="QR-Code zu rd-pocket.de" shape-rendering="crispEdges"><path d="${SHARE_QR}"/></svg></div>
+        <p class="sh-link">${esc(SHARE_URL.replace("https://", ""))}</p>
+        <p class="sh-hint">Mit der Kamera scannen oder den Link öffnen, dann „Teilen“ → „Zum Home-Bildschirm“.</p>
+        ${navigator.share ? `<button class="btn filled block" id="shGo">Link teilen</button>` : ""}
+        <button class="btn block" id="shCopy" style="margin-top:.6rem">Link kopieren</button>
+        <p class="section-footer">Geteilt wird nur die App. Deine Nummern, Schlüsselcodes und Einsätze bleiben auf deinem Gerät.</p>`;
+      $("#shGo", body)?.addEventListener("click", () => navigator.share({ title: "RD Pocket", url: SHARE_URL }).catch((e) => { if (e?.name !== "AbortError") copy(SHARE_URL); }));
+      $("#shCopy", body).addEventListener("click", () => copy(SHARE_URL));
+    },
+  });
+}
+
+/* =====================================================================
+   UMZUG auf rd-pocket.de – nur unter der alten Adresse (github.io).
+   Der Hinweis erscheint beim Öffnen, höchstens alle 3 Tage, bis man „umgezogen“ antippt.
+   Der Weg steht außerdem dauerhaft oben in den Einstellungen.
+   ===================================================================== */
+const MOVE_EVERY = 3 * 864e5;
+function moveSheet() {
+  const addr = NEW_URL.replace(/^https:\/\/|\/$/g, "");
+  openSheet({
+    title: "RD Pocket ist umgezogen",
+    onClose: () => store.set("moveHint", { ...store.get("moveHint", {}), t: Date.now() }),
+    build: (body, api) => {
+      const step = (n, title, text, btn = "") => `<div class="mv-step"><span class="mv-n">${n}</span><div class="grow"><b>${title}</b><p>${text}</p>${btn}</div></div>`;
+      body.innerHTML = `<p class="mv-lead">Die neue Adresse ist <b>${esc(addr)}</b>. Deine eigenen Daten ziehen nicht von selbst mit. So nimmst du sie mit:</p>
+        ${step(1, "Alles sichern", isIOS ? "Tippe auf den Knopf und wähle „In Dateien sichern“." : "Tippe auf den Knopf und speichere die Datei.", `<button class="btn filled block" id="mvSave">Alles sichern</button>`)}
+        ${step(2, "Neue App installieren", isIOS ? `Öffne <b>${esc(addr)}</b> in Safari. Dann auf Teilen tippen und „Zum Home-Bildschirm“ wählen.` : `Öffne <b>${esc(addr)}</b> im Browser und lege die Seite auf deinen Startbildschirm.`, `<button class="btn block" id="mvCopy">Adresse kopieren</button>`)}
+        ${step(3, "Alles übernehmen", "Öffne die neue App <b>vom Home-Bildschirm</b> und tippe auf „Daten aus der alten App übernehmen“. Wähle dort die gesicherte Datei aus. Später geht das auch unter Einstellungen → Daten teilen und sichern.")}
+        ${step(4, "Prüfen und aufräumen", "Wenn in der neuen App alles da ist, kannst du die alte vom Home-Bildschirm löschen.")}
+        <p class="section-footer">Nichts Eigenes eingetragen? Dann reicht Schritt 2. Die Sicherung ist nicht verschlüsselt und enthält deine Schlüsselcodes – bitte nicht weitergeben.</p>
+        <button class="btn block" id="mvDone" style="margin-top:1rem">Ich bin schon umgezogen</button>
+        <p class="section-footer">Dann erscheint dieser Hinweis nicht mehr von selbst. Du findest ihn weiter in den Einstellungen.</p>`;
+      $("#mvSave", body).addEventListener("click", async (e) => { const b = e.currentTarget; if (await allSave()) { b.textContent = "Gesichert ✓"; b.classList.remove("filled"); } });
+      $("#mvCopy", body).addEventListener("click", () => copy(NEW_URL));
+      $("#mvDone", body).addEventListener("click", () => { store.set("moveHint", { done: true }); api.close(); });
+    },
+  });
+}
+function moveHint() {
+  const m = store.get("moveHint", {});
+  if (!ON_OLD_HOST || m.done || Date.now() - (m.t || 0) < MOVE_EVERY) return;
+  // erst nach Willkommensseite und Neuigkeiten, nie über einem offenen Fenster oder während einer Reanimation
+  const t = setInterval(() => {
+    if (cpr.running || $(".welcome") || $(".wn-banner") || $("#sheetRoot").children.length) return;
+    clearInterval(t); moveSheet();
+  }, 500);
 }
 
 function renderHospital(p, index, refreshList) {
@@ -1778,13 +1849,17 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v23";
+const APP_VERSION = "v24";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
    Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
    ===================================================================== */
 const CHANGELOG = [
+  { v: "v24", date: "23.12.2026", items: [
+    "RD Pocket hat eine neue, kürzere Adresse: rd-pocket.de. Unter der alten Adresse führt dich die App Schritt für Schritt durch den Umzug",
+    "Neu: RD Pocket teilen – QR-Code und Link für Kolleg:innen, direkt oben in den Einstellungen",
+  ] },
   { v: "v23", date: "23.12.2026", items: [
     "Neu: Alles sichern und übernehmen – Nummern, Schlüsselcodes, Kliniken, Einsatztagebuch und Einstellungen in einer Datei, z. B. für den Handywechsel (Einstellungen → Daten teilen und sichern)",
   ] },
@@ -1899,6 +1974,8 @@ function welcome({ force = false } = {}) {
   // gilt als gesehen, wenn geschlossen – oder wenn man die App nach mind. 2 s verlässt
   const onHide = () => { if (document.visibilityState === "hidden" && Date.now() - shownAt > 2000) markSeen(); };
   document.addEventListener("visibilitychange", onHide);
+  // iPhone: Safari und die App auf dem Home-Bildschirm haben getrennte Speicher → Daten erst in der installierten App übernehmen
+  const installFirst = isIOS && !isStandalone(), canMove = ON_NEW_HOST && !installFirst && !force;
   const el = h(`<div class="welcome" role="dialog" aria-modal="true" aria-labelledby="wcTitle">
       <div class="wc-inner">
         <img class="wc-icon" src="icon-512.png" alt="">
@@ -1909,10 +1986,11 @@ function welcome({ force = false } = {}) {
           <span class="wc-hint-ic">${ICON.gear}</span>
           <div>Rückmeldungen kannst du jederzeit über das <b>Zahnrad oben links</b> → <b>Rückmeldung senden</b> schicken.</div>
         </div>
+        ${ON_NEW_HOST && installFirst ? `<p class="wc-text wc-move"><b>Zuerst installieren:</b> Teilen → „Zum Home-Bildschirm“. Öffne die App danach von dort, sonst landen deine Daten nur in Safari.</p>` : ""}
       </div>
       <div class="wc-actions">
         <button class="btn filled block wc-go">Los geht’s</button>
-        <button class="btn block wc-fb">Rückmeldung senden</button>
+        ${canMove ? `<button class="btn block wc-mv">Daten aus der alten App übernehmen</button><input type="file" class="wc-file" accept=".json,application/json" hidden>` : `<button class="btn block wc-fb">Rückmeldung senden</button>`}
       </div></div>`);
   document.body.append(el);
   const close = (then) => {
@@ -1923,7 +2001,14 @@ function welcome({ force = false } = {}) {
     el.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(1.04)" }], { duration: 240, easing: "ease-in" }).onfinish = done;
   };
   $(".wc-go", el).addEventListener("click", () => close());
-  $(".wc-fb", el).addEventListener("click", () => close(() => feedbackSheet()));
+  $(".wc-fb", el)?.addEventListener("click", () => close(() => feedbackSheet()));
+  $(".wc-mv", el)?.addEventListener("click", () => $(".wc-file", el).click());
+  $(".wc-file", el)?.addEventListener("change", async (e) => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    const txt = await f.text();
+    try { allParse(txt); } catch (err) { return toast(err.message, 4000); } // Willkommensseite offen lassen, damit man es noch mal versuchen kann
+    close(() => allRestore(txt));
+  });
   if (!reducedMotion()) {
     el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });
     $(".wc-inner", el).animate([{ opacity: 0, transform: "translateY(24px)" }, { opacity: 1, transform: "none" }], { duration: 520, delay: 80, easing: "cubic-bezier(.2,.9,.25,1)", fill: "backwards" });
@@ -2003,14 +2088,15 @@ function hospitalSheet(index, refresh) {
    Abschaltbar unter Einstellungen → Über → „Anonyme Nutzungszählung“.
    ===================================================================== */
 const GC_CODE = "rd-pocket";
+/* Pfad in der Auswertung: /app und /browser = rd-pocket.de, /alt/… = alte GitHub-Adresse, /andere/… = z. B. pages.dev */
+const gcPath = (standalone) => (ON_NEW_HOST ? "" : ON_OLD_HOST ? "/alt" : "/andere") + (location.pathname.replace(/[^/]*$/, "").replace(/^\/rd-pocket/, "") || "/") + (standalone ? "app" : "browser");
 let gcLast = 0;
 function countVisit() {
   if (config.noStats || !navigator.onLine || !/^https:$/.test(location.protocol) || /^(localhost|127\.|192\.168\.)/.test(location.hostname)) return;
   if (Date.now() - gcLast < 3600e3) return;
   gcLast = Date.now();
-  const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
-  const base = location.pathname.replace(/[^/]*$/, "").replace(/^\/rd-pocket/, "") || "/";
-  const q = new URLSearchParams({ p: base + (standalone ? "app" : "browser"), t: `RD Pocket ${APP_VERSION} (${standalone ? "Home-Bildschirm" : "Browser"})`, r: "", s: `${screen.width},${screen.height},${devicePixelRatio || 1}`, rnd: Math.random().toString(36).slice(2) });
+  const standalone = isStandalone();
+  const q = new URLSearchParams({ p: gcPath(standalone), t: `RD Pocket ${APP_VERSION} (${standalone ? "Home-Bildschirm" : "Browser"})`, r: "", s: `${screen.width},${screen.height},${devicePixelRatio || 1}`, rnd: Math.random().toString(36).slice(2) });
   try { new Image().src = `https://${GC_CODE}.goatcounter.com/count?${q}`; } catch {}
 }
 
@@ -2019,7 +2105,7 @@ function countVisit() {
    ===================================================================== */
 if (!applyTabVisibility().includes(ui.tab)) ui.tab = "tools";
 showTab(ui.tab, { animate: false });
-setTimeout(() => { whatsNew(); welcome(); }, 300);
+setTimeout(() => { whatsNew(); welcome(); moveHint(); }, 300);
 try { // nach „Alles übernehmen“ startet die App neu – dann kurz bestätigen
   if (sessionStorage.getItem(STORE_PREFIX + "restored")) { sessionStorage.removeItem(STORE_PREFIX + "restored"); setTimeout(() => toast("Alles übernommen", 3000), 400); }
 } catch {}

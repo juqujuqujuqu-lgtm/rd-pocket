@@ -1569,6 +1569,7 @@ function openSettings() {
       const draw = () => {
         body.innerHTML = page ? pages[page]() : `
           ${ON_OLD_HOST ? `<div class="group" style="margin-top:.75rem"><div class="cell tappable" id="sMove" role="button"><div class="grow"><div class="t" style="color:var(--blue)">RD Pocket ist umgezogen</div><div class="s">Neue Adresse: ${esc(NEW_URL.replace(/^https:\/\/|\/$/g, ""))} – so nimmst du alles mit</div></div><span class="chev">›</span></div></div>` : ""}
+          <div class="group" style="margin-top:.75rem"><div class="cell tappable" id="sShare" role="button" tabindex="0"><div class="grow"><div class="t" style="color:var(--blue)">RD Pocket teilen</div><div class="s">QR-Code und Link für Kolleg:innen</div></div><span class="chev">›</span></div></div>
           <div class="group" style="margin-top:.75rem">${SETTINGS_PAGES.map(([k, t, sub]) => `<div class="cell tappable" data-spage="${k}" role="button" tabindex="0"><div class="grow"><div class="t">${esc(t)}</div><div class="s">${esc(sub)}</div></div><span class="chev">›</span></div>`).join("")}</div>
           <p class="disclaimer">RD Pocket ${esc(APP_VERSION)} · private Merkhilfe, kein Medizinprodukt.</p>`;
         if (page === "design") {
@@ -1580,6 +1581,8 @@ function openSettings() {
           c.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(c.dataset.spage); } });
         });
         $("#sMove", body)?.addEventListener("click", moveSheet);
+        $("#sShare", body)?.addEventListener("click", () => { haptic(); shareSheet(); });
+        $("#sShare", body)?.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); shareSheet(); } });
         $("#sFeedback", body)?.addEventListener("click", feedbackSheet);
         $("#sStats", body)?.addEventListener("change", (e) => { config.noStats = !e.target.checked; store.set("config", config); haptic(); });
         $("#sEtb", body)?.addEventListener("change", (e) => {
@@ -1724,6 +1727,28 @@ function allRestore(text) {
 }
 
 /* =====================================================================
+   APP TEILEN – QR-Code und Link. Der Code ist fest hinterlegt (funktioniert offline)
+   und gehört zu SHARE_URL: bei neuer Adresse neu erzeugen.
+   ===================================================================== */
+const SHARE_URL = "https://rd-pocket.de";
+const SHARE_QR = "M0 0h7v1h-7zM8 0h2v1h-2zM12 0h1v1h-1zM14 0h1v1h-1zM16 0h1v1h-1zM18 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM11 1h1v1h-1zM13 1h2v1h-2zM18 1h1v1h-1zM24 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM9 2h3v1h-3zM15 2h2v1h-2zM18 2h1v1h-1zM20 2h3v1h-3zM24 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM11 3h3v1h-3zM18 3h1v1h-1zM20 3h3v1h-3zM24 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM9 4h2v1h-2zM12 4h1v1h-1zM16 4h1v1h-1zM18 4h1v1h-1zM20 4h3v1h-3zM24 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM12 5h1v1h-1zM14 5h1v1h-1zM16 5h1v1h-1zM18 5h1v1h-1zM24 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h7v1h-7zM9 7h2v1h-2zM12 7h1v1h-1zM16 7h1v1h-1zM1 8h1v1h-1zM6 8h4v1h-4zM11 8h5v1h-5zM17 8h1v1h-1zM23 8h2v1h-2zM5 9h1v1h-1zM8 9h1v1h-1zM11 9h1v1h-1zM14 9h2v1h-2zM19 9h5v1h-5zM0 10h1v1h-1zM3 10h2v1h-2zM6 10h1v1h-1zM8 10h1v1h-1zM10 10h1v1h-1zM12 10h1v1h-1zM14 10h5v1h-5zM20 10h2v1h-2zM23 10h2v1h-2zM3 11h1v1h-1zM5 11h1v1h-1zM9 11h2v1h-2zM12 11h1v1h-1zM14 11h2v1h-2zM18 11h1v1h-1zM21 11h1v1h-1zM24 11h1v1h-1zM0 12h3v1h-3zM5 12h2v1h-2zM9 12h2v1h-2zM12 12h3v1h-3zM16 12h3v1h-3zM24 12h1v1h-1zM0 13h5v1h-5zM9 13h3v1h-3zM13 13h1v1h-1zM15 13h2v1h-2zM19 13h1v1h-1zM23 13h1v1h-1zM0 14h1v1h-1zM2 14h1v1h-1zM6 14h1v1h-1zM8 14h1v1h-1zM10 14h3v1h-3zM15 14h3v1h-3zM19 14h3v1h-3zM23 14h2v1h-2zM0 15h1v1h-1zM2 15h2v1h-2zM5 15h1v1h-1zM7 15h1v1h-1zM10 15h3v1h-3zM14 15h6v1h-6zM21 15h2v1h-2zM24 15h1v1h-1zM0 16h1v1h-1zM3 16h1v1h-1zM6 16h1v1h-1zM9 16h1v1h-1zM14 16h7v1h-7zM22 16h1v1h-1zM8 17h1v1h-1zM14 17h1v1h-1zM16 17h1v1h-1zM20 17h1v1h-1zM0 18h7v1h-7zM8 18h1v1h-1zM11 18h1v1h-1zM13 18h2v1h-2zM16 18h1v1h-1zM18 18h1v1h-1zM20 18h1v1h-1zM24 18h1v1h-1zM0 19h1v1h-1zM6 19h1v1h-1zM10 19h2v1h-2zM15 19h2v1h-2zM20 19h1v1h-1zM24 19h1v1h-1zM0 20h1v1h-1zM2 20h3v1h-3zM6 20h1v1h-1zM10 20h1v1h-1zM12 20h9v1h-9zM22 20h3v1h-3zM0 21h1v1h-1zM2 21h3v1h-3zM6 21h1v1h-1zM10 21h2v1h-2zM13 21h1v1h-1zM15 21h1v1h-1zM17 21h2v1h-2zM23 21h2v1h-2zM0 22h1v1h-1zM2 22h3v1h-3zM6 22h1v1h-1zM10 22h2v1h-2zM13 22h2v1h-2zM16 22h2v1h-2zM21 22h2v1h-2zM24 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM8 23h2v1h-2zM12 23h3v1h-3zM16 23h1v1h-1zM18 23h3v1h-3zM24 23h1v1h-1zM0 24h7v1h-7zM11 24h3v1h-3zM16 24h3v1h-3zM21 24h1v1h-1zM24 24h1v1h-1z";
+function shareSheet() {
+  openSheet({
+    title: "RD Pocket teilen",
+    build: (body) => {
+      body.innerHTML = `<div class="sh-qr"><svg viewBox="-4 -4 33 33" role="img" aria-label="QR-Code zu rd-pocket.de" shape-rendering="crispEdges"><path d="${SHARE_QR}"/></svg></div>
+        <p class="sh-link">${esc(SHARE_URL.replace("https://", ""))}</p>
+        <p class="sh-hint">Mit der Kamera scannen oder den Link öffnen, dann „Teilen“ → „Zum Home-Bildschirm“.</p>
+        ${navigator.share ? `<button class="btn filled block" id="shGo">Link teilen</button>` : ""}
+        <button class="btn block" id="shCopy" style="margin-top:.6rem">Link kopieren</button>
+        <p class="section-footer">Geteilt wird nur die App. Deine Nummern, Schlüsselcodes und Einsätze bleiben auf deinem Gerät.</p>`;
+      $("#shGo", body)?.addEventListener("click", () => navigator.share({ title: "RD Pocket", url: SHARE_URL }).catch((e) => { if (e?.name !== "AbortError") copy(SHARE_URL); }));
+      $("#shCopy", body).addEventListener("click", () => copy(SHARE_URL));
+    },
+  });
+}
+
+/* =====================================================================
    UMZUG auf rd-pocket.de – nur unter der alten Adresse (github.io).
    Der Hinweis erscheint beim Öffnen, höchstens alle 3 Tage, bis man „umgezogen“ antippt.
    Der Weg steht außerdem dauerhaft oben in den Einstellungen.
@@ -1824,13 +1849,16 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v34";
+const APP_VERSION = "v35";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
    Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
    ===================================================================== */
 const CHANGELOG = [
+  { v: "v35", date: "23.12.2026", items: [
+    "Neu: RD Pocket teilen – QR-Code und Link für Kolleg:innen, direkt oben in den Einstellungen",
+  ] },
   { v: "v34", date: "23.12.2026", items: [
     "RD Pocket hat eine neue, kürzere Adresse: rd-pocket.de. Unter der alten Adresse führt dich die App Schritt für Schritt durch den Umzug",
   ] },
