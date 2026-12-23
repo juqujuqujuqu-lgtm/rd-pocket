@@ -693,6 +693,8 @@ input[type=range].ios::-moz-range-thumb { width: 2.4rem; height: 1.6rem; border:
 .et-tag { font-size: .6875rem; font-weight: 700; padding: .05rem .4rem; border-radius: 5px; background: color-mix(in srgb, var(--orange) 18%, transparent); color: var(--orange); }
 .et-tag.em { background: color-mix(in srgb, var(--red) 18%, transparent); color: var(--red); }
 .et-tag.usr { background: color-mix(in srgb, var(--blue) 16%, transparent); color: var(--blue); font-weight: 600; }
+button.et-tag { position: relative; border: 0; font-family: inherit; line-height: inherit; }
+button.et-tag::after { content: ""; position: absolute; inset: -.6rem -.15rem; } /* größere Tippfläche */
 .et-hl-tags { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .4rem; }
 .et-star.on { color: var(--blue); }
 .et-addm { color: var(--blue); }
