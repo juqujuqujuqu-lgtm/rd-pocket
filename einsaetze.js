@@ -657,6 +657,7 @@ async function etBackupSave() {
 }
 function etBackupRestore(text) {
   let obj; try { obj = JSON.parse(text); } catch { return toast("Das ist keine gültige Backup-Datei"); }
+  if (obj?.app === ALL_APP) return toast("Das ist eine Komplettsicherung – bitte unter Einstellungen → Daten teilen und sichern übernehmen", 4000);
   const data = obj && obj.data && Array.isArray(obj.data.shifts) ? obj.data : obj && Array.isArray(obj.shifts) ? obj : null;
   if (!data) return toast("Kein Einsatztagebuch-Backup erkannt");
   const nS = data.shifts.length, nM = (data.missions || []).length;

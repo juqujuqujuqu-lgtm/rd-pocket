@@ -7,10 +7,11 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const h = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+const STORE_PREFIX = "rdp_"; // Testseite: rdpt_, echte App: rdp_
 const store = {
-  get(k, d) { try { const v = localStorage.getItem("rdp_" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  get(k, d) { try { const v = localStorage.getItem(STORE_PREFIX + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) {
-    try { localStorage.setItem("rdp_" + k, JSON.stringify(v)); return true; }
+    try { localStorage.setItem(STORE_PREFIX + k, JSON.stringify(v)); return true; }
     catch { // meist: Speicher voll – nicht still verschlucken
       if (Date.now() - (store._warned || 0) > 5000) { store._warned = Date.now(); setTimeout(() => toast("Speichern fehlgeschlagen – Gerätespeicher voll?"), 0); }
       return false;
@@ -20,9 +21,9 @@ const store = {
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
-function toast(msg) {
+function toast(msg, ms = 1700) {
   const t = $("#toast"); t.textContent = msg; t.classList.add("show");
-  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 1700);
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), ms);
 }
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); toast("Kopiert: " + text); }
@@ -1468,7 +1469,7 @@ function renderCalc(p, c) {
 const SETTINGS_PAGES = [
   ["design", "Funktionen und Design", "Darstellung, Reiter, Beta und Entwicklung"],
   ["kliniken", "Kliniken und IVENA", "IVENA-Gebiet und Kliniken für die Navigation"],
-  ["daten", "Daten teilen und sichern", "Nummern, Kliniken und Codes teilen, zurücksetzen"],
+  ["daten", "Daten teilen und sichern", "Alles sichern und übernehmen, teilen, zurücksetzen"],
   ["ueber", "Über und Rückmeldung", "Rückmeldung, Neuigkeiten, Nutzungszählung"],
 ];
 function openSettings() {
@@ -1529,6 +1530,15 @@ function openSettings() {
             <div class="cell tappable" data-h="new"><div class="grow t" style="color:var(--blue)">Klinik hinzufügen …</div></div></div>
 `,
         daten: () => `
+          <div class="section-header">Alles sichern und übernehmen</div>
+          <div class="group">
+            <div class="cell tappable" id="sAllSave"><div class="grow"><div class="t" style="color:var(--blue)">Alles sichern</div><div class="s">Als Datei, z. B. in „Dateien“ oder iCloud Drive</div></div></div>
+            <div class="cell tappable" id="sAllCopy"><div class="grow t" style="color:var(--blue)">Alles in Zwischenablage kopieren</div></div>
+            <div class="cell tappable" id="sAllLoad"><div class="grow"><div class="t" style="color:var(--blue)">Alles übernehmen …</div><div class="s">Aus einer gesicherten Datei</div></div></div>
+            <div class="cell tappable" id="sAllPaste"><div class="grow t" style="color:var(--blue)">Alles aus Zwischenablage übernehmen</div></div>
+          </div>
+          <input type="file" id="sAllFile" accept=".json,application/json" hidden>
+          <p class="section-footer">Für dich selbst, z. B. beim Handywechsel: Nummern, Schlüsselcodes, Kliniken mit Notizen, Einsatztagebuch und Einstellungen. Die Sicherung ist nicht verschlüsselt und enthält deine Schlüsselcodes – bitte nicht weitergeben.</p>
           <div class="section-header">Mit Kolleg:innen teilen</div>
           <div class="group">
             <div class="cell tappable" id="sExp"><div class="grow t" style="color:var(--blue)">Nummern & Kliniken kopieren</div></div>
@@ -1588,6 +1598,15 @@ function openSettings() {
         });
         $("#sRegion", body)?.addEventListener("change", (e) => { config.region = Number(e.target.value); store.set("config", config); if (ui.tab === "pzc") showTab("pzc", { animate: false }); });
         $$("[data-h]", body).forEach((c) => c.addEventListener("click", () => hospitalSheet(c.dataset.h === "new" ? null : +c.dataset.h, draw)));
+        $("#sAllSave", body)?.addEventListener("click", allSave);
+        $("#sAllCopy", body)?.addEventListener("click", allCopy);
+        $("#sAllLoad", body)?.addEventListener("click", () => $("#sAllFile", body).click());
+        $("#sAllFile", body)?.addEventListener("change", async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) allRestore(await f.text()); });
+        $("#sAllPaste", body)?.addEventListener("click", async () => {
+          let txt = ""; try { txt = await navigator.clipboard.readText(); } catch {}
+          if (!txt) txt = (await askText({ title: "Sicherung einfügen", multiline: true, placeholder: "Kopierte Sicherung hier einfügen", confirmLabel: "Weiter" })) || "";
+          if (txt) allRestore(txt);
+        });
         $("#sExp", body)?.addEventListener("click", () => copy(JSON.stringify({ rdpocket: 2, contacts: LISTS.nummern.items, groups: LISTS.nummern.groups, hospitals, region: config.region })));
         $("#sExpCodes", body)?.addEventListener("click", () => copy(JSON.stringify({ rdpocket: 2, codes: LISTS.codes.items, codeGroups: LISTS.codes.groups })));
         $("#sImp", body)?.addEventListener("click", async () => {
@@ -1596,6 +1615,7 @@ function openSettings() {
           if (!txt) return;
           try {
             const d = JSON.parse(txt);
+            if (d?.app === ALL_APP) return allRestore(txt);
             const hasNum = Array.isArray(d.contacts), hasCodes = Array.isArray(d.codes);
             if (!d.rdpocket || (!hasNum && !hasCodes)) throw 0;
             const what = hasCodes ? "Deine Schlüsselcodes werden" : "Deine Nummern und Kliniken werden";
@@ -1613,11 +1633,83 @@ function openSettings() {
         $("#sNews", body)?.addEventListener("click", () => { api.close(); setTimeout(() => welcome({ force: true }), 350); });
         $("#sReset", body)?.addEventListener("click", async () => {
           if (!(await confirmSheet({ title: "Alles zurücksetzen?", message: "Alle eigenen Nummern, Schlüsselcodes, Kliniken und Einstellungen werden gelöscht. Das lässt sich nicht rückgängig machen. Das Einsatztagebuch bleibt erhalten – es hat im Reiter „Einsätze“ unter ⋯ eine eigene Löschfunktion.", action: "Alles löschen" }))) return;
-          Object.keys(localStorage).filter((k) => k.startsWith("rdp_") && k !== "rdp_etb").forEach((k) => localStorage.removeItem(k));
+          Object.keys(localStorage).filter((k) => k.startsWith(STORE_PREFIX) && k !== STORE_PREFIX + "etb").forEach((k) => localStorage.removeItem(k));
           location.reload();
         });
       };
       draw();
+    },
+  });
+}
+
+/* =====================================================================
+   ALLES SICHERN / ÜBERNEHMEN – sämtliche eigenen Daten in einer Datei
+   Gesichert wird der ganze Gerätespeicher der App ohne Präfix, neue Bereiche sind
+   dadurch automatisch dabei. Übernehmen ersetzt alles und startet die App neu.
+   ===================================================================== */
+const ALL_APP = "RD Pocket Komplettsicherung";
+const ALL_SKIP = ["seenVersion", "welcomeSeen", "tab"]; // gehört zum Gerät, nicht zu den Daten
+const allKeys = () => Object.keys(localStorage).filter((k) => k.startsWith(STORE_PREFIX)).map((k) => k.slice(STORE_PREFIX.length)).filter((k) => !ALL_SKIP.includes(k));
+const allObj = () => ({ app: ALL_APP, format: 1, version: APP_VERSION, exported: new Date().toISOString(), data: Object.fromEntries(allKeys().map((k) => [k, store.get(k, null)]).filter(([, v]) => v != null)) });
+function allCounts(d) {
+  return [["Nummern", d.contacts], ["Schlüsselcodes", d.codes], ["Kliniken", d.hospitalsV2], ["Dienste", d.etb?.shifts], ["Einsätze", d.etb?.missions]].map(([l, a]) => [l, a?.length || 0]);
+}
+/* Das Einsatztagebuch ist mit gesichert → dort nicht mehr an ein Backup erinnern */
+function allMarkSaved() {
+  if (!ETB.load().shifts.length) return;
+  ETB.d.settings.lastBackup = new Date().toISOString(); store.set("etb", ETB.d); etbRefresh();
+}
+async function allSave() {
+  if (await etSaveFile(`RD-Pocket-Alles-${etIsoDay(new Date())}.json`, JSON.stringify(allObj()), "application/json")) { allMarkSaved(); toast("Sicherung erstellt"); }
+}
+async function allCopy() {
+  const txt = JSON.stringify(allObj());
+  try { await navigator.clipboard.writeText(txt); allMarkSaved(); toast("Alles kopiert"); }
+  catch { askText({ title: "Sicherung", value: txt, multiline: true, confirmLabel: "Fertig", footer: "Text markieren und kopieren." }); }
+}
+/* Liest eine Sicherung; liefert die Daten oder wirft eine verständliche Meldung */
+function allParse(text) {
+  let o; try { o = JSON.parse(text); } catch { throw new Error("Das ist keine gültige Sicherung"); }
+  if (o?.app === "RD Pocket Einsatztagebuch") throw new Error("Das ist nur ein Einsatztagebuch-Backup – bitte im Reiter „Einsätze“ unter ⋯ wiederherstellen");
+  if (o?.rdpocket) throw new Error("Das sind geteilte Daten – bitte „Aus Zwischenablage einfügen“ nutzen");
+  const isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+  if (o?.app !== ALL_APP || !isObj(o.data)) throw new Error("Das ist keine Komplettsicherung aus RD Pocket");
+  if (o.format > 1) throw new Error("Die Sicherung stammt aus einer neueren Version – bitte erst RD Pocket aktualisieren");
+  const d = o.data, list = (x) => Array.isArray(x) && x.every(isObj);
+  const ok = list(d.contacts) && list(d.hospitalsV2) && (d.codes == null || list(d.codes))
+    && ["groups", "codeGroups"].every((k) => d[k] == null || (Array.isArray(d[k]) && d[k].every((g) => typeof g === "string")))
+    && (d.config == null || isObj(d.config)) && (d.etb == null || (isObj(d.etb) && list(d.etb.shifts) && list(d.etb.missions)));
+  if (!ok) throw new Error("Die Sicherung ist beschädigt oder unvollständig");
+  return o;
+}
+/* Ersetzt alle Daten. Klappt das Speichern nicht ganz, wird der alte Stand wiederhergestellt. */
+function allApply(data) {
+  const old = allKeys().map((k) => [STORE_PREFIX + k, localStorage.getItem(STORE_PREFIX + k)]);
+  const clear = () => allKeys().forEach((k) => localStorage.removeItem(STORE_PREFIX + k));
+  try {
+    clear();
+    Object.entries(data).forEach(([k, v]) => { if (!ALL_SKIP.includes(k)) localStorage.setItem(STORE_PREFIX + k, JSON.stringify(v)); });
+    return true;
+  } catch { clear(); old.forEach(([k, v]) => localStorage.setItem(k, v)); return false; }
+}
+function allRestore(text) {
+  let o; try { o = allParse(text); } catch (e) { return toast(e.message, 4000); }
+  const now = Object.fromEntries(allCounts(allObj().data)), counts = allCounts(o.data), own = now["Schlüsselcodes"] + now["Dienste"] > 0;
+  openSheet({
+    title: "Alles übernehmen",
+    build: (body) => {
+      const when = o.exported && !isNaN(Date.parse(o.exported)) ? ` vom ${new Date(o.exported).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" })}` : "";
+      body.innerHTML = `<p class="wc-text" style="margin:.5rem .25rem 1rem">Sicherung${esc(when)}</p>
+        <div class="group kv">${counts.map(([l, n]) => `<div class="cell"><div class="grow"><div class="t">${l}</div><div class="s">bisher auf diesem Gerät: ${now[l]}</div></div><span class="val">${n}</span></div>`).join("")}</div>
+        <p class="section-footer">Dazu kommen Kategorien, Klinik-Notizen und Einstellungen. Alles, was bisher auf diesem Gerät steht, wird ersetzt und nicht zusammengeführt.</p>
+        <button class="btn ${own ? "tinted-red" : "filled"} block" id="allGo" style="margin-top:1rem">Alles übernehmen</button>`;
+      $("#allGo", body).addEventListener("click", async () => {
+        if (own && !(await confirmSheet({ title: "Vorhandene Daten ersetzen?", message: `Auf diesem Gerät stehen ${now["Schlüsselcodes"]} Schlüsselcodes und ${now["Dienste"]} Dienste. Sie werden durch die Sicherung ersetzt. Das lässt sich nicht rückgängig machen.`, action: "Ersetzen" }))) return;
+        if (!allApply(o.data)) return toast("Nicht genug Speicher – deine bisherigen Daten sind unverändert", 4000);
+        store.set("welcomeSeen", true);
+        try { sessionStorage.setItem(STORE_PREFIX + "restored", "1"); } catch {}
+        location.reload();
+      });
     },
   });
 }
@@ -1686,13 +1778,16 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v22";
+const APP_VERSION = "v23";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
    Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
    ===================================================================== */
 const CHANGELOG = [
+  { v: "v23", date: "23.12.2026", items: [
+    "Neu: Alles sichern und übernehmen – Nummern, Schlüsselcodes, Kliniken, Einsatztagebuch und Einstellungen in einer Datei, z. B. für den Handywechsel (Einstellungen → Daten teilen und sichern)",
+  ] },
   { v: "v22", date: "23.12.2026", items: [
     "Einsatztagebuch: Tags sind überall antippbar und zeigen alle Einsätze mit diesem Tag über alle Jahre",
     "Einsatztagebuch: Die Auswertung lässt sich nach Tags filtern",
@@ -1925,6 +2020,9 @@ function countVisit() {
 if (!applyTabVisibility().includes(ui.tab)) ui.tab = "tools";
 showTab(ui.tab, { animate: false });
 setTimeout(() => { whatsNew(); welcome(); }, 300);
+try { // nach „Alles übernehmen“ startet die App neu – dann kurz bestätigen
+  if (sessionStorage.getItem(STORE_PREFIX + "restored")) { sessionStorage.removeItem(STORE_PREFIX + "restored"); setTimeout(() => toast("Alles übernommen", 3000), 400); }
+} catch {}
 setTimeout(countVisit, 1500);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") countVisit(); });
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
