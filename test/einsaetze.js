@@ -109,7 +109,7 @@ function etView(el, draw) { el.dataset.etb = "1"; el._etbDraw = draw; draw(); }
 
 /* ---------- Bausteine ---------- */
 /* Art eines Einsatzes. Gespeichert wird nur emergency: true/false – die Bezeichnung lässt sich hier zentral ändern. */
-const ET_NN = "Kein Notfall", ET_NN_PL = "kein Notfall";
+const ET_NN = "Regulär";
 const MON3 = ["JAN", "FEB", "MÄR", "APR", "MAI", "JUN", "JUL", "AUG", "SEP", "OKT", "NOV", "DEZ"];
 /* Dienst-Zeile: Kalenderblatt links, Schichtart + Zeit, rechts Einsatz-Zähler */
 function etShiftRow(s) {
@@ -185,7 +185,7 @@ function etHome(b) {
         <div><b>${etNum(mis)}</b><span>Einsätze</span></div>
         <div><b>${etNum(hours)}</b><span>Stunden</span></div>
       </div>
-      ${mis ? `<div class="et-split" aria-label="${emY} Notfälle, ${mis - emY} kein Notfall"><i class="em" style="flex:${emY}"></i><i class="kt" style="flex:${mis - emY}"></i></div>
+      ${mis ? `<div class="et-split" aria-label="${emY} Notfälle, ${mis - emY} reguläre Einsätze"><i class="em" style="flex:${emY}"></i><i class="kt" style="flex:${mis - emY}"></i></div>
       <div class="et-split-l"><span><i class="em"></i>Notfall ${etNum((emY / mis) * 100)} %</span><span><i class="kt"></i>${ET_NN} ${etNum(((mis - emY) / mis) * 100)} %</span></div>` : ""}
       ${etWeekGrid(d.shifts)}
       ${cur ? `<button class="btn filled block et-addm" id="etNew" style="margin-top:1rem">${ICON.plus} Einsatz hinzufügen</button>
@@ -276,7 +276,7 @@ function etStatsData() {
     tags: count(missions.flatMap((m) => etCleanTags(m.tags))),
     units: count(shifts.map((s) => s.unit)), locations: count(shifts.map((s) => s.location)),
     tipSum: tips.reduce((a, c) => a + c, 0), tipMax: tips.length ? Math.max(...tips) : 0,
-    months: (() => { // Einsätze je Monat (max. 12 letzte Monate im Filter), getrennt nach Notfall/kein Notfall
+    months: (() => { // Einsätze je Monat (max. 12 letzte Monate im Filter), getrennt nach Notfall/regulär
       const m = new Map();
       missions.forEach((x) => { const s = byId.get(x.shiftId); if (!s) return; const k = s.start.slice(0, 7); const o = m.get(k) || { em: 0, kt: 0 }; x.emergency ? o.em++ : o.kt++; m.set(k, o); });
       period.forEach((s) => { const k = s.start.slice(0, 7); if (!m.has(k)) m.set(k, { em: 0, kt: 0 }); });
@@ -393,7 +393,7 @@ function etShiftDetail(p, id) {
         <div class="et-dhero-s">${WDL[dt.getDay()]}, ${etDay(s.start)} · ${etNum(etHours(s), 1)} h</div>
       </div>
     </div>
-    <div class="et-dstats"><div><b>${ms.length}</b><span>${ms.length === 1 ? "Einsatz" : "Einsätze"}</span></div><div class="em"><b>${em}</b><span>${em === 1 ? "Notfall" : "Notfälle"}</span></div><div><b>${ms.length - em}</b><span>${ET_NN_PL}</span></div></div>
+    <div class="et-dstats"><div><b>${ms.length}</b><span>${ms.length === 1 ? "Einsatz" : "Einsätze"}</span></div><div class="em"><b>${em}</b><span>${em === 1 ? "Notfall" : "Notfälle"}</span></div><div><b>${ms.length - em}</b><span>${ET_NN}</span></div></div>
     <div class="group et-info">
       ${s.location ? `<div class="cell">${EI.pin}<span class="grow t">${esc(s.location)}</span></div>` : ""}
       ${s.unit ? `<div class="cell">${EI.unit}<span class="grow t">${esc(s.unit)}</span></div>` : ""}
@@ -762,7 +762,7 @@ const ET_CSV_FIELDS = [
   ["unit", "Einsatzmittel / Fahrzeug", ["einsatzmittel", "fahrzeug", "unit", "vehicle", "rufname", "schicht", "funkrufname"]],
   ["colleagues", "Kollegen", ["kollegen", "kollege", "kolleginnen", "colleagues", "colleague", "team", "besatzung", "partner"]],
   ["keyword", "Einsatzstichwort", ["stichwort", "einsatzstichwort", "keyword", "einsatz", "mission", "einsatzart"]],
-  ["emergency", "Art (Notfall / kein Notfall)", ["art", "typ", "type", "notfall", "emergency", "isemergency", "blaulicht"]],
+  ["emergency", "Art (Notfall / regulär)", ["art", "typ", "type", "notfall", "emergency", "isemergency", "blaulicht"]],
   ["tags", "Tags", ["tags", "tag", "markierung", "markierungen", "labels", "label"]],
   ["highlight", "Gemerkt / Highlight", ["highlight", "gemerkt", "favorit", "stern", "ishighlight", "highlighted"]],
   ["tip", "Trinkgeld (€)", ["trinkgeld", "trinkgeldeur", "tip", "tips", "tipamount"]],
@@ -819,7 +819,7 @@ function etCsvBuild(rows, map) {
     const kw = get(r, "keyword");
     if (kw) {
       const tipRaw = get(r, "tip").replace(/[^\d,.-]/g, ""), tip = tipRaw ? Math.round(parseFloat(tipRaw.replace(/\.(?=\d{3}\b)/g, "").replace(",", ".")) * 100) || 0 : 0;
-      const artRaw = get(r, "emergency"), emergency = /^(kt|krankentransport|ktw|kein\s*notfall|kein\s*nf|nicht[\s-]*notfall|nein|no|false|0)$/i.test(artRaw.trim()) ? false : etTruthy(artRaw);
+      const artRaw = get(r, "emergency"), emergency = /^(kt|krankentransport|ktw|kein\s*notfall|kein\s*nf|nicht[\s-]*notfall|regul(ä|ae)r|normal|nein|no|false|0)$/i.test(artRaw.trim()) ? false : etTruthy(artRaw);
       missions.push({ key, keyword: kw, emergency, emergencyUnknown: !artRaw.trim(), tags: etCleanTags(get(r, "tags").split(/[,;|]/).map((x) => x.replace(/^\s*#/, ""))), highlight: etTruthy(get(r, "highlight")), tipCents: tip, tipMode: /gesamt|total/i.test(get(r, "tipMode")) ? "total" : "perColleague", note: get(r, "note") });
     }
   });
