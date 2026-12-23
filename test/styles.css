@@ -762,3 +762,12 @@ button.et-tag::after { content: ""; position: absolute; inset: -.6rem -.15rem; }
 .wc-hint-ic svg { width: 1.3rem; height: 1.3rem; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .wc-actions { width: 100%; max-width: 28rem; margin: 1.75rem auto 0; display: grid; gap: .625rem; }
 .wc-actions .wc-fb { background: none; }
+
+/* Umzugshinweis */
+.mv-lead { margin: .5rem .25rem 1rem; line-height: 1.4; }
+.mv-step { display: flex; gap: .75rem; background: var(--cell); border-radius: var(--radius); padding: .9rem 1rem; margin-bottom: .6rem; }
+.mv-step .grow { min-width: 0; }
+.mv-step p { margin: .2rem 0 0; color: var(--label-2); font-size: .9375rem; line-height: 1.4; }
+.mv-step .btn { margin-top: .7rem; }
+.mv-n { flex: none; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--blue); color: #fff; display: grid; place-items: center; font-size: .875rem; font-weight: 700; }
+.wc-move { background: var(--cell); border-radius: var(--radius); padding: .8rem 1rem; margin-top: 1rem; }
