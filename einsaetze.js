@@ -84,7 +84,10 @@ const ETB = {
 /* ---------- Tags (frei wählbar, z. B. EVM) ---------- */
 const ET_TAG_DEFAULTS = ["EVM"]; // immer als Vorschlag angeboten (ausblendbar)
 const etCleanTags = (arr) => { const out = []; (arr || []).forEach((t) => { t = String(t || "").trim().slice(0, 30); if (t && !out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t); }); return out; };
-const etTagChips = (tags) => (tags || []).map((t) => `<span class="et-tag usr">#${esc(t)}</span>`).join(" ");
+const etTagChips = (tags) => (tags || []).map((t) => `<button type="button" class="et-tag usr" data-tagall="${esc(t)}" aria-label="Alle Einsätze mit Tag ${esc(t)}">#${esc(t)}</button>`).join(" ");
+/* Chip antippen → alle Einsätze mit diesem Tag über alle Jahre (nicht die Zeile darunter öffnen) */
+function etBindTagChips(el, back) { $$("[data-tagall]", el).forEach((c) => c.addEventListener("click", (e) => { e.stopPropagation(); haptic(); etOpenTag(c.dataset.tagall, back); })); }
+const etHasTag = (m, tags) => (m.tags || []).some((t) => tags.some((x) => x.toLowerCase() === t.toLowerCase()));
 
 /* ---------- Zeit & Format ---------- */
 const etDate = (s) => { const [d, t = "00:00"] = String(s).split("T"); const [y, m, dd] = d.split("-").map(Number); const [H, M] = t.split(":").map(Number); return new Date(y, m - 1, dd, H, M); };
@@ -100,7 +103,7 @@ const etEuro = (c) => (c / 100).toLocaleString("de-DE", { style: "currency", cur
 const etMyTip = (m, shift) => (m.tipMode === "total" ? (m.tipCents || 0) / (1 + (shift?.colleagues?.length || 0)) : m.tipCents || 0);
 
 /* ---------- UI-Zustand & Aktualisierung ---------- */
-const etUi = { seg: "home", filter: { range: "year", from: "", to: "", locations: null, units: null } };
+const etUi = { seg: "home", filter: { range: "year", from: "", to: "", locations: null, units: null, tags: null } };
 function etbRefresh() { $$("[data-etb]").forEach((el) => { try { el._etbDraw && el._etbDraw(); } catch (e) { console.error(e); } }); }
 function etView(el, draw) { el.dataset.etb = "1"; el._etbDraw = draw; draw(); }
 
@@ -225,7 +228,7 @@ function etHighlights(b) {
         ${m.note ? `<div class="et-hl-note">${esc(m.note)}</div>` : ""}
         <div class="et-hl-foot">${[s.unit, s.location].filter(Boolean).map(esc).join(" · ")}${s.colleagues?.length ? ` · mit ${s.colleagues.map(esc).join(", ")}` : ""}</div></div>`; }).join("")
     : `<div class="empty">Noch nichts gemerkt.<br>Tippe im Dienst beim Einsatz auf das Lesezeichen, um besondere Einsätze hier zu sammeln.</div>`;
-  etBindShiftRows(b);
+  etBindShiftRows(b); etBindTagChips(b, "Gemerkt");
 }
 
 /* ---------- Statistik ---------- */
@@ -244,11 +247,14 @@ function etFiltered() {
     if (f.units && !f.units.includes(s.unit || "")) return false;
     return true;
   });
-  const ids = new Set(shifts.map((s) => s.id));
-  return { shifts, missions: d.missions.filter((m) => ids.has(m.shiftId)) };
+  const ids = new Set(shifts.map((s) => s.id)), missions = d.missions.filter((m) => ids.has(m.shiftId));
+  if (!f.tags) return { shifts, missions, period: shifts };
+  // Tag-Filter: nur passende Einsätze und die Dienste, in denen sie vorkamen
+  const hit = missions.filter((m) => etHasTag(m, f.tags)), hitIds = new Set(hit.map((m) => m.shiftId));
+  return { shifts: shifts.filter((s) => hitIds.has(s.id)), missions: hit, period: shifts };
 }
 function etStatsData() {
-  const { shifts, missions } = etFiltered(), byId = new Map(shifts.map((s) => [s.id, s]));
+  const { shifts, missions, period } = etFiltered(), byId = new Map(shifts.map((s) => [s.id, s]));
   const count = (arr) => { const m = new Map(); arr.forEach((x) => { x = String(x || "").trim(); if (x) m.set(x, (m.get(x) || 0) + 1); }); return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "de")); };
   const tips = missions.map((m) => etMyTip(m, byId.get(m.shiftId))).filter((c) => c > 0);
   const em = missions.filter((m) => m.emergency).length;
@@ -263,7 +269,7 @@ function etStatsData() {
     months: (() => { // Einsätze je Monat (max. 12 letzte Monate im Filter), getrennt nach Notfall/KT
       const m = new Map();
       missions.forEach((x) => { const s = byId.get(x.shiftId); if (!s) return; const k = s.start.slice(0, 7); const o = m.get(k) || { em: 0, kt: 0 }; x.emergency ? o.em++ : o.kt++; m.set(k, o); });
-      shifts.forEach((s) => { const k = s.start.slice(0, 7); if (!m.has(k)) m.set(k, { em: 0, kt: 0 }); });
+      period.forEach((s) => { const k = s.start.slice(0, 7); if (!m.has(k)) m.set(k, { em: 0, kt: 0 }); });
       return [...m].sort((a, b) => a[0].localeCompare(b[0])).slice(-12);
     })(),
   };
@@ -283,12 +289,13 @@ const ET_RANGES = [["all", "Gesamt"], ["30d", "Letzte 30 Tage"], ["year", "Diese
 function etStats(b) {
   const st = etStatsData(), f = etUi.filter, tips = ETB.load().settings.tips;
   const rangeLabel = f.range === "custom" ? `${f.from ? etDay(f.from) : "…"} – ${f.to ? etDay(f.to) : "heute"}` : ET_RANGES.find(([k]) => k === f.range)[1];
-  const extra = [f.locations && `${f.locations.length} Orte`, f.units && `${f.units.length} Einsatzmittel`].filter(Boolean).join(", ");
+  const extra = [f.locations && `${f.locations.length} Orte`, f.units && `${f.units.length} Einsatzmittel`, f.tags && f.tags.map((t) => "#" + t).join(" ")].filter(Boolean).join(", ");
   const top = (title, rows, key) => rows.length ? `<div class="section-header et-sh"><span>${title}</span>${rows.length > 5 ? `<button class="linkbtn" data-all="${key}">Alle ${rows.length}</button>` : ""}</div>${etBars(rows)}` : "";
   b.innerHTML = `<button class="et-filterbar" id="etFilt">${EI.filter}<span class="grow">${esc(rangeLabel)}${extra ? ` · ${esc(extra)}` : ""}</span><span class="chev">›</span></button>
-    ${!st.shifts ? `<div class="empty">Keine Dienste im gewählten Zeitraum.</div>` : `
+    ${!st.shifts ? `<div class="empty">${f.tags ? "Keine Einsätze mit diesem Tag im gewählten Filter." : "Keine Dienste im gewählten Zeitraum."}</div>` : `
     <div class="et-kpis three">${etKpi("Dienste", etNum(st.shifts), { icon: EI.cal, tone: "blue" })}${etKpi("Einsätze", etNum(st.missions), { icon: EI.kt, tone: "orange" })}${etKpi("Stunden", etNum(st.hours), { icon: EI.clock, tone: "purple" })}
       ${etKpi("pro Dienst", etNum(st.missions / st.shifts, 1), { icon: EI.chart, tone: "teal" })}${etKpi("Notfälle", `${etNum(st.missions ? (st.em / st.missions) * 100 : 0)} %`, { icon: EI.em, tone: "red", sub: `${st.em} von ${st.missions}` })}${etKpi("Kollegen", etNum(st.colleagues.length), { icon: EI.people, tone: "green" })}</div>
+    ${f.tags ? `<p class="section-footer">Gezählt werden nur Einsätze mit ${f.tags.map((t) => "#" + esc(t)).join(" oder ")} sowie die Dienste, in denen sie vorkamen.</p>` : ""}
     ${st.months.length > 1 ? `<div class="section-header">Einsätze je Monat</div><div class="et-card">${etMonthChart(st.months)}</div>` : ""}
     ${tips && st.tipSum ? `<div class="section-header">Trinkgeld · dein Anteil</div>
     <div class="group kv"><div class="cell"><span class="grow t">Insgesamt</span><span class="val">${etEuro(st.tipSum)}</span></div><div class="cell"><span class="grow t">Ø pro Dienst</span><span class="val">${etEuro(st.tipSum / st.shifts)}</span></div><div class="cell"><span class="grow t">Höchstes</span><span class="val">${etEuro(st.tipMax)}</span></div></div>` : ""}
@@ -306,6 +313,7 @@ function etFilterSheet() {
   const f = JSON.parse(JSON.stringify(etUi.filter)), d = ETB.load();
   const locs = [...new Set(d.shifts.map((s) => s.location || ""))].sort((a, c) => a.localeCompare(c, "de"));
   const units = [...new Set(d.shifts.map((s) => s.unit || ""))].sort((a, c) => a.localeCompare(c, "de"));
+  const tags = etCleanTags([...(f.tags || []), ...d.missions.flatMap((m) => m.tags || [])]).sort((a, c) => a.localeCompare(c, "de"));
   openSheet({
     title: "Filter", confirmLabel: "Anwenden",
     onConfirm: () => { etUi.filter = f; etbRefresh(); },
@@ -315,10 +323,15 @@ function etFilterSheet() {
         body.innerHTML = `<div class="section-header">Zeitraum</div>
           <div class="chips">${ET_RANGES.map(([k, l]) => `<button class="chip ${f.range === k ? "sel" : ""}" data-r="${k}">${l}</button>`).join("")}</div>
           ${f.range === "custom" ? `<div class="group" style="margin-top:.75rem"><div class="field"><label for="etFrom">Von</label><input id="etFrom" type="date" value="${esc(f.from)}"></div><div class="field"><label for="etTo">Bis</label><input id="etTo" type="date" value="${esc(f.to)}"></div></div>` : ""}
+          ${tags.length ? `<div class="section-header">Tags</div><div class="chips">${tags.map((t) => `<button class="chip ${f.tags?.includes(t) ? "sel" : ""}" data-ft="${esc(t)}" aria-pressed="${!!f.tags?.includes(t)}">#${esc(t)}</button>`).join("")}</div><p class="section-footer">Ohne Auswahl zählen alle Einsätze. Bei mehreren Tags reicht einer davon.</p>` : ""}
           ${locs.length > 1 ? `<div class="section-header">Orte</div>${chk(locs, "locations")}` : ""}
           ${units.length > 1 ? `<div class="section-header">Einsatzmittel</div>${chk(units, "units")}` : ""}
           <button class="btn block" id="etFReset" style="margin-top:1.25rem">Filter zurücksetzen</button>`;
         $$("[data-r]", body).forEach((c) => c.addEventListener("click", () => { f.range = c.dataset.r; haptic(); draw(); }));
+        $$("[data-ft]", body).forEach((c) => c.addEventListener("click", () => {
+          const t = c.dataset.ft, cur = f.tags || [], next = cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t];
+          f.tags = next.length ? next : null; haptic(); draw();
+        }));
         $("#etFrom", body)?.addEventListener("change", (e) => (f.from = e.target.value));
         $("#etTo", body)?.addEventListener("change", (e) => (f.to = e.target.value));
         $$("[data-k]", body).forEach((c) => c.addEventListener("change", () => {
@@ -326,23 +339,23 @@ function etFilterSheet() {
           const sel = $$(`[data-k="${key}"]`, body).filter((x) => x.checked).map((x) => x.value);
           f[key] = sel.length === all.length ? null : sel;
         }));
-        $("#etFReset", body).addEventListener("click", () => { Object.assign(f, { range: "all", from: "", to: "", locations: null, units: null }); draw(); });
+        $("#etFReset", body).addEventListener("click", () => { Object.assign(f, { range: "all", from: "", to: "", locations: null, units: null, tags: null }); draw(); });
       };
       draw();
     },
   });
 }
 
-/* Alle Einsätze mit einem Tag (im aktuellen Filterzeitraum) */
+/* Alle Einsätze mit einem Tag: aus der Auswertung im aktuellen Filter, sonst (back gesetzt) über alle Jahre */
 function etBindTagBars(el) { $$("[data-tag]", el).forEach((r) => r.addEventListener("click", () => { haptic(); etOpenTag(r.dataset.tag); })); }
-function etOpenTag(tag) {
+function etOpenTag(tag, back = "") {
   pushPage((pg) => etView(pg, () => {
-    const { missions } = etFiltered(), lc = tag.toLowerCase();
-    const items = missions.filter((m) => (m.tags || []).some((t) => t.toLowerCase() === lc)).map((m) => ({ m, s: ETB.shift(m.shiftId) })).filter((x) => x.s).sort((a, c) => c.s.start.localeCompare(a.s.start));
-    pg.innerHTML = `<h1 class="large-title">#${esc(tag)}</h1><p class="subtitle">${items.length} ${items.length === 1 ? "Einsatz" : "Einsätze"} im gewählten Zeitraum</p>
+    const { missions } = back ? ETB.load() : etFiltered();
+    const items = missions.filter((m) => etHasTag(m, [tag])).map((m) => ({ m, s: ETB.shift(m.shiftId) })).filter((x) => x.s).sort((a, c) => c.s.start.localeCompare(a.s.start));
+    pg.innerHTML = `<h1 class="large-title">#${esc(tag)}</h1><p class="subtitle">${items.length} ${items.length === 1 ? "Einsatz" : "Einsätze"} ${back ? "insgesamt" : "im gewählten Filter"}</p>
       ${items.length ? `<div class="group">${items.map(({ m, s }) => `<div class="cell tappable" data-shift="${esc(s.id)}" role="button"><div class="grow"><div class="t">${esc(m.keyword)}</div><div class="s">${[m.emergency ? '<span class="et-tag em">Notfall</span>' : '<span class="et-tag">KT</span>', etDay(s.start), [s.unit, s.location].filter(Boolean).map(esc).join(" · ")].filter(Boolean).join(" ")}</div></div><span class="chev">›</span></div>`).join("")}</div>` : `<div class="empty">Keine Einsätze mit diesem Tag.</div>`}`;
     etBindShiftRows(pg);
-  }), detailNav(`#${tag}`, "Auswertung"));
+  }), detailNav(`#${tag}`, back || "Auswertung"));
 }
 
 /* =====================================================================
@@ -385,6 +398,7 @@ function etShiftDetail(p, id) {
         <button class="et-star ${m.highlight ? "on" : ""}" data-star="${esc(m.id)}" aria-pressed="${m.highlight}" aria-label="Merken">${EI.star}</button></div>`).join("")}
       <div class="cell tappable et-addm" id="etAddM">${ICON.plus}<span class="grow t">Einsatz hinzufügen</span></div>
     </div>`;
+  etBindTagChips(p, "Dienst");
   $("#etAddM", p).addEventListener("click", () => etMissionSheet(id));
   $$("[data-m]", p).forEach((r) => r.addEventListener("click", (e) => { if (e.target.closest("[data-star]")) return; etMissionSheet(id, ETB.load().missions.find((m) => m.id === r.dataset.m)); }));
   $$("[data-star]", p).forEach((b) => b.addEventListener("click", (e) => {
@@ -766,72 +780,131 @@ function etCsvBuild(rows, map) {
     const dateOnly = get(r, "date") ? etParseDT(get(r, "date"))?.slice(0, 10) : null;
     let start = etParseDT(get(r, "start"), dateOnly), end = etParseDT(get(r, "end"), dateOnly || start?.slice(0, 10));
     if (!start) { skipped.push(idx + 2); return; }
+    const endGuessed = !end;
     if (!end) { const d = etDate(start); d.setHours(d.getHours() + 12); end = `${etIsoDay(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; }
     if (etDate(end) <= etDate(start)) { const d = etDate(end); d.setDate(d.getDate() + 1); end = `${etIsoDay(d)}T${end.slice(11)}`; } // über Mitternacht
     const location = get(r, "location"), unit = get(r, "unit");
     const key = [start, end, location, unit].join("|");
-    if (!shifts.has(key)) shifts.set(key, { start, end, location, unit, colleagues: get(r, "colleagues").split(/[,;|/]|\s+und\s+|\s*&\s*/).map((x) => x.trim()).filter(Boolean), note: get(r, "shiftNote") });
+    if (!shifts.has(key)) shifts.set(key, { start, end, endGuessed, location, unit, colleagues: get(r, "colleagues").split(/[,;|/]|\s+und\s+|\s*&\s*/).map((x) => x.trim()).filter(Boolean), note: get(r, "shiftNote") });
     const kw = get(r, "keyword");
     if (kw) {
       const tipRaw = get(r, "tip").replace(/[^\d,.-]/g, ""), tip = tipRaw ? Math.round(parseFloat(tipRaw.replace(/\.(?=\d{3}\b)/g, "").replace(",", ".")) * 100) || 0 : 0;
       const artRaw = get(r, "emergency"), emergency = /^(kt|krankentransport|ktw|nein|no|false|0)$/i.test(artRaw.trim()) ? false : etTruthy(artRaw);
-      missions.push({ key, keyword: kw, emergency, tags: etCleanTags(get(r, "tags").split(/[,;|]/).map((x) => x.replace(/^\s*#/, ""))), highlight: etTruthy(get(r, "highlight")), tipCents: tip, tipMode: /gesamt|total/i.test(get(r, "tipMode")) ? "total" : "perColleague", note: get(r, "note") });
+      missions.push({ key, keyword: kw, emergency, emergencyUnknown: !artRaw.trim(), tags: etCleanTags(get(r, "tags").split(/[,;|]/).map((x) => x.replace(/^\s*#/, ""))), highlight: etTruthy(get(r, "highlight")), tipCents: tip, tipMode: /gesamt|total/i.test(get(r, "tipMode")) ? "total" : "perColleague", note: get(r, "note") });
     }
   });
   return { shifts, missions, skipped };
+}
+/* CSV-Ergebnis in Einträge mit IDs umwandeln */
+function etCsvEntries(b) {
+  const now = new Date().toISOString(), ids = new Map([...b.shifts.keys()].map((k) => [k, ETB.uid()]));
+  return {
+    shifts: [...b.shifts].map(([k, s]) => ({ ...s, note: (s.note || "").slice(0, 500), id: ids.get(k), created: now, updated: now })),
+    missions: b.missions.map(({ key, ...m }) => ({ ...m, note: (m.note || "").slice(0, 500), shiftId: ids.get(key), id: ETB.uid(), created: now, updated: now })),
+  };
 }
 function etCsvImportSheet(text, name) {
   const all = etParseCsv(text);
   if (all.length < 2) return toast("Die Datei enthält keine Tabelle mit Kopfzeile und Daten");
   const head = all[0], rows = all.slice(1), map = etGuessMap(head);
+  let update = false;
   openSheet({
     title: "CSV importieren", confirmLabel: "Importieren",
     onConfirm: () => {
       const b = etCsvBuild(rows, map);
       if (!b.shifts.size) { toast("Keine Zeile mit gültigem Dienstbeginn gefunden"); return false; }
-      const res = etCsvApply(b);
-      toast(`${res.newShifts} Dienste und ${res.newMissions} Einsätze importiert`);
+      const inc = etCsvEntries(b), plan = etImportPlan(inc);
+      etImportApply(plan, inc, update); toast(etPlanToast(plan, update));
     },
     build: (body) => {
       const draw = () => {
-        const b = etCsvBuild(rows, map);
+        const b = etCsvBuild(rows, map), plan = etImportPlan(etCsvEntries(b)), known = plan.shiftOf.size;
         const sample = rows[0] || [];
         body.innerHTML = `<p class="section-footer" style="margin:.25rem .25rem .75rem">${esc(name)} · ${rows.length} Zeilen · ${head.length} Spalten</p>
           <div class="et-csv-sum ${b.shifts.size ? "" : "bad"}"><b>${b.shifts.size}</b> Dienste · <b>${b.missions.length}</b> Einsätze${b.skipped.length ? ` · <span>${b.skipped.length} Zeilen ohne erkennbaren Beginn werden übersprungen</span>` : ""}</div>
+          ${known ? `<div class="group kv" style="margin-top:.75rem">${etPlanRows(plan)}</div>
+          <div class="section-header">Schon vorhandene Einträge</div>
+          <div class="chips"><button class="chip ${update ? "" : "sel"}" data-upd="0">Nicht anfassen</button><button class="chip ${update ? "sel" : ""}" data-upd="1">Aktualisieren</button></div>
+          <p class="section-footer">${ET_UPDATE_HINT}</p>` : ""}
           <div class="section-header">Spalten zuordnen</div>
           <div class="group">${ET_CSV_FIELDS.map(([f, label]) => `<div class="field et-map"><label>${esc(label)}</label><select data-f="${f}"><option value="">– nicht vorhanden –</option>${head.map((hd, i) => `<option value="${i}" ${map[f] === i ? "selected" : ""}>${esc(hd || `Spalte ${i + 1}`)}</option>`).join("")}</select></div>`).join("")}</div>
-          <p class="section-footer">Pflicht ist nur der Dienstbeginn. Gleiche Dienste (gleicher Beginn, Ende, Ort, Einsatzmittel) werden zusammengefasst, schon vorhandene Dienste und Einsätze nicht doppelt angelegt. Fehlt das Ende, werden 12 h angenommen.</p>
+          <p class="section-footer">Pflicht ist nur der Dienstbeginn. Zeilen mit gleichem Beginn, Ende, Ort und Einsatzmittel werden zu einem Dienst zusammengefasst. Vorhandene Dienste werden am Beginn erkannt und nicht doppelt angelegt. Fehlt das Ende, werden 12 h angenommen.</p>
           ${sample.length ? `<div class="section-header">Erste Zeile</div><div class="group">${head.map((hd, i) => `<div class="cell"><span class="grow s" style="margin:0">${esc(hd || `Spalte ${i + 1}`)}</span><span class="val et-csv-val">${esc(sample[i] || "–")}</span></div>`).join("")}</div>` : ""}`;
+        $$("[data-upd]", body).forEach((c) => c.addEventListener("click", () => { update = c.dataset.upd === "1"; haptic(); draw(); }));
         $$("[data-f]", body).forEach((s) => s.addEventListener("change", () => { const v = s.value; if (v === "") delete map[s.dataset.f]; else map[s.dataset.f] = +v; draw(); }));
       };
       draw();
     },
   });
 }
-/* Zusammenführen mit vorhandenen Daten, ohne Dubletten */
-function etCsvApply(b) {
-  const d = ETB.load(), now = new Date().toISOString(), byKey = new Map();
-  let newShifts = 0, newMissions = 0;
-  for (const [key, s] of b.shifts) {
-    let ex = d.shifts.find((x) => x.start === s.start && x.end === s.end && (x.location || "") === s.location && (x.unit || "") === s.unit);
-    if (!ex) { ex = { ...s, note: (s.note || "").slice(0, 500), id: ETB.uid(), created: now, updated: now }; d.shifts.push(ex); newShifts++; }
-    else ex.colleagues = [...new Set([...(ex.colleagues || []), ...s.colleagues])];
-    byKey.set(key, ex.id);
-  }
-  // Dubletten: gleiche Einsätze im selben Dienst nur so oft anlegen, wie sie in der Datei öfter vorkommen als schon vorhanden
-  const sig = (x) => [x.keyword, !!x.emergency, x.note || "", x.tipCents || 0].join("|");
-  const have = new Map();
-  d.missions.forEach((x) => { const k = x.shiftId + "#" + sig(x); have.set(k, (have.get(k) || 0) + 1); });
-  for (const m of b.missions) {
-    const shiftId = byKey.get(m.key), existing = d.missions.filter((x) => x.shiftId === shiftId), hk = shiftId + "#" + sig(m);
-    if ((have.get(hk) || 0) > 0) { have.set(hk, have.get(hk) - 1); continue; }
-    const { key, ...rest } = m;
-    d.missions.push({ ...rest, note: (rest.note || "").slice(0, 500), shiftId, id: ETB.uid(), order: existing.length, created: now, updated: now });
-    newMissions++;
-  }
-  ETB.save();
-  return { newShifts, newMissions };
+/* =====================================================================
+   IMPORT-ABGLEICH (CSV und Henri): neue Einträge finden, vorhandene erkennen
+   etImportPlan ändert nichts, erst etImportApply speichert. Leere Angaben im Import
+   überschreiben nie etwas; Tags und „Gemerkt“ gehen nie verloren.
+   ===================================================================== */
+function etImportPlan(inc) {
+  const d = ETB.load(), usedS = new Set(), usedM = new Set(), shiftOf = new Map(), missionOf = new Map();
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // Jede Regel erst für alle Einträge anwenden, damit eine lockere Regel keinem genauen Treffer den Eintrag wegnimmt
+  const match = (list, pool, used, out, rules) => rules.forEach((key) => {
+    const idx = new Map();
+    pool.forEach((x) => { if (used.has(x)) return; [].concat(key(x)).forEach((k) => { if (k) (idx.get(k) || idx.set(k, []).get(k)).push(x); }); });
+    list.forEach((x) => {
+      if (out.has(x)) return;
+      const ex = [].concat(key(x, true)).flatMap((k) => (k && idx.get(k)) || []).find((y) => !used.has(y));
+      if (ex) { out.set(x, ex); used.add(ex); }
+    });
+  });
+  const ids = (x) => [x.id, x.henriId];
+  match(inc.shifts, d.shifts, usedS, shiftOf, [ids, (s) => [s.start, s.end, s.location || "", s.unit || ""].join("|"), (s) => s.start]);
+  const incShift = new Map(inc.shifts.map((s) => [s.id, s]));
+  const sid = (m, isInc) => (isInc ? shiftOf.get(incShift.get(m.shiftId))?.id : m.shiftId);
+  const inShift = (f) => (m, isInc) => { const k = sid(m, isInc); return k ? k + "#" + f(m).join("|") : ""; };
+  match(inc.missions, d.missions, usedM, missionOf, [ids,
+    inShift((m) => [m.keyword, !!m.emergency, m.note || "", m.tipCents || 0]), inShift((m) => [m.keyword, !!m.emergency]), inShift((m) => [m.keyword])]);
+
+  const diff = (ex, next) => { const p = {}; Object.entries(next).forEach(([k, v]) => { if (v !== undefined && v !== "" && !same(v, ex[k] ?? (Array.isArray(v) ? [] : typeof v === "boolean" ? false : ""))) p[k] = v; }); return p; };
+  const plan = { newShifts: [], newMissions: [], updShifts: [], updMissions: [], links: [], shiftOf, sameShifts: 0, sameMissions: 0 };
+  const link = (x, ex) => { if (x.henri && x.id !== ex.id && x.id !== ex.henriId) plan.links.push([ex, x.id]); };
+  inc.shifts.forEach((s) => {
+    const ex = shiftOf.get(s); if (!ex) return plan.newShifts.push(s);
+    link(s, ex);
+    const p = diff(ex, { start: s.start, end: s.endGuessed || s.end === s.start ? undefined : s.end, location: s.location, unit: s.unit, note: s.note, colleagues: s.colleagues.length ? s.colleagues : undefined });
+    Object.keys(p).length ? plan.updShifts.push([ex, p]) : plan.sameShifts++;
+  });
+  inc.missions.forEach((m) => {
+    const ex = missionOf.get(m); if (!ex) return plan.newMissions.push(m);
+    link(m, ex);
+    const p = diff(ex, { keyword: m.keyword === "Ohne Stichwort" ? undefined : m.keyword, emergency: m.emergencyUnknown ? undefined : m.emergency, note: m.note, highlight: m.highlight || undefined,
+      tags: m.tags?.length ? etCleanTags([...(ex.tags || []), ...m.tags]) : undefined, tipCents: m.tipCents || undefined });
+    if (p.tipCents) p.tipMode = m.tipMode;
+    Object.keys(p).length ? plan.updMissions.push([ex, p]) : plan.sameMissions++;
+  });
+  return plan;
 }
+function etImportApply(plan, inc, update) {
+  const d = ETB.load(), now = new Date().toISOString();
+  plan.links.forEach(([ex, id]) => { ex.henriId = id; });
+  if (update) [...plan.updShifts, ...plan.updMissions].forEach(([ex, p]) => Object.assign(ex, p, { updated: now }));
+  plan.newShifts.forEach((s) => { const { endGuessed, ...rest } = s; d.shifts.push(rest); });
+  const incShift = new Map(inc.shifts.map((s) => [s.id, s])), next = new Map();
+  plan.newMissions.forEach((m) => {
+    const { emergencyUnknown, ...rest } = m, shiftId = plan.shiftOf.get(incShift.get(m.shiftId))?.id || m.shiftId;
+    const order = next.get(shiftId) ?? d.missions.reduce((a, x) => (x.shiftId === shiftId ? Math.max(a, (x.order ?? 0) + 1) : a), 0);
+    next.set(shiftId, order + 1);
+    d.missions.push({ ...rest, shiftId, order });
+  });
+  ETB.save();
+}
+const etCount = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const etPlanRows = (p) => `<div class="cell"><span class="grow t">Neu</span><span class="val">${etCount(p.newShifts.length, "Dienst", "Dienste")} · ${etCount(p.newMissions.length, "Einsatz", "Einsätze")}</span></div>
+  <div class="cell"><span class="grow t">Vorhanden, geändert</span><span class="val">${etCount(p.updShifts.length, "Dienst", "Dienste")} · ${etCount(p.updMissions.length, "Einsatz", "Einsätze")}</span></div>
+  <div class="cell"><span class="grow t">Vorhanden, gleich</span><span class="val">${etCount(p.sameShifts, "Dienst", "Dienste")} · ${etCount(p.sameMissions, "Einsatz", "Einsätze")}</span></div>`;
+const etPlanToast = (p, update) => {
+  const add = p.newShifts.length + p.newMissions.length, upd = update ? p.updShifts.length + p.updMissions.length : 0;
+  return !add && !upd ? "Nichts Neues – alles ist schon da" : [add && `${etCount(p.newShifts.length, "Dienst", "Dienste")} und ${etCount(p.newMissions.length, "Einsatz", "Einsätze")} neu`, upd && `${etCount(upd, "Eintrag", "Einträge")} aktualisiert`].filter(Boolean).join(", ");
+};
+const ET_UPDATE_HINT = "„Aktualisieren“ übernimmt abweichende Angaben aus der Datei, auch wenn du sie hier von Hand geändert hast. Leere Felder überschreiben nichts, Tags und „Gemerkt“ bleiben erhalten.";
 
 /* =====================================================================
    HENRI-IMPORT – ZIP (shifts.csv, missions.csv, profile.csv) oder JSON
@@ -902,7 +975,7 @@ function etFromHenri(shiftsRaw, missionsRaw) {
   const missions = missionsRaw.filter((m) => ids.has(String(m.shiftId))).map((m) => ({
     id: String(m.missionId ?? m.id), shiftId: String(m.shiftId), keyword: String(m.title ?? m.keyword ?? "").trim() || "Ohne Stichwort",
     emergency: etBool(m.emergency), highlight: etBool(m.highlighted ?? m.highlight), note: String(m.note ?? "").slice(0, 500),
-    tipCents: etCents(m.tip), tipMode: "perColleague", created: etFromHenriTime(m.creation) ? new Date(Date.parse(m.creation) || Date.now()).toISOString() : new Date().toISOString(),
+    tipCents: etCents(m.tip), tipMode: "perColleague", henri: true, created: etFromHenriTime(m.creation) ? new Date(Date.parse(m.creation) || Date.now()).toISOString() : new Date().toISOString(),
     updated: new Date().toISOString(),
   })).sort((a, b) => a.created.localeCompare(b.created));
   missions.forEach((m) => { m.order = byShift[m.shiftId] = (byShift[m.shiftId] ?? -1) + 1; });
@@ -936,7 +1009,7 @@ function etHenriImportSheet(h, name) {
   const sorted = [...h.shifts].sort((a, b) => a.start.localeCompare(b.start));
   const em = h.missions.filter((m) => m.emergency).length, hl = h.missions.filter((m) => m.highlight).length;
   const tip = h.missions.reduce((a, m) => a + m.tipCents, 0), d = ETB.load();
-  const known = h.shifts.filter((s) => d.shifts.some((x) => x.id === s.id)).length;
+  const plan = etImportPlan(h), known = plan.shiftOf.size, changes = plan.updShifts.length + plan.updMissions.length, fresh = plan.newShifts.length + plan.newMissions.length;
   const zero = h.shifts.filter((s) => s.start === s.end);
   openSheet({
     title: "Henri-Export",
@@ -948,20 +1021,24 @@ function etHenriImportSheet(h, name) {
           <div class="cell"><span class="grow t">Notfälle</span><span class="val">${em}</span></div>
           <div class="cell"><span class="grow t">Gemerkt (Highlights)</span><span class="val">${hl}</span></div>
           <div class="cell"><span class="grow t">Trinkgeld</span><span class="val">${etEuro(tip)}</span></div>
-          ${known ? `<div class="cell"><span class="grow t">Schon vorhanden</span><span class="val">${known} Dienste</span></div>` : ""}
+          ${known ? etPlanRows(plan) : ""}
           ${h.skipped ? `<div class="cell"><span class="grow t">Übersprungen (ohne gültige Zeit)</span><span class="val">${h.skipped}</span></div>` : ""}
           ${zero.length ? `<div class="cell"><span class="grow t">Ohne Dauer (Beginn = Ende)</span><span class="val">${zero.length} · ${zero.map((s) => etDay(s.start)).join(", ")}</span></div>` : ""}
         </div>
-        <p class="section-footer">Zeiten werden von UTC in deine Ortszeit umgerechnet. Ein erneuter Import legt nichts doppelt an.</p>
-        <button class="btn filled block" id="etHM" style="margin-top:1rem">Importieren</button>
-        <p class="section-footer" style="margin-bottom:1rem">Fügt die Henri-Daten zu deinen vorhandenen Einträgen hinzu.</p>
+        <p class="section-footer">Zeiten werden von UTC in deine Ortszeit umgerechnet. Vorhandene Dienste werden erkannt und nicht doppelt angelegt.</p>
+        ${fresh || !changes ? `<button class="btn filled block" id="etHM" style="margin-top:1rem" ${fresh ? "" : "disabled"}>${!known ? "Importieren" : fresh ? "Nur Neues hinzufügen" : "Alles schon vorhanden"}</button>
+        <p class="section-footer" style="margin-bottom:1rem">${known ? "Vorhandene Einträge werden nicht angefasst." : "Fügt die Henri-Daten zu deinen vorhandenen Einträgen hinzu."}${known && fresh ? " Hier gelöschte Einträge kommen wieder, wenn sie in Henri noch stehen." : ""}</p>` : ""}
+        ${changes ? `<button class="btn ${fresh ? "" : "filled "}block" id="etHU" style="margin-top:1rem">${fresh ? "Neues hinzufügen und Vorhandenes aktualisieren" : "Vorhandenes aktualisieren"}</button>
+        <p class="section-footer" style="margin-bottom:1rem">${ET_UPDATE_HINT}</p>` : ""}
         ${d.shifts.length ? `<button class="btn tinted-red block" id="etHR">Vorhandene Einträge ersetzen</button>
         <p class="section-footer">Löscht zuerst alle ${d.shifts.length} Dienste auf diesem Gerät.</p>` : ""}`;
-      const done = () => { api.close(); toast(`${h.shifts.length} Dienste und ${h.missions.length} Einsätze aus Henri übernommen`); etUi.seg = "home"; };
-      $("#etHM", body).addEventListener("click", () => { etMerge({ shifts: h.shifts, missions: h.missions }); done(); });
+      const done = (msg) => { api.close(); toast(msg); etUi.seg = "home"; };
+      const run = (update) => { etImportApply(plan, h, update); done(etPlanToast(plan, update)); };
+      $("#etHM", body)?.addEventListener("click", () => run(false));
+      $("#etHU", body)?.addEventListener("click", () => run(true));
       $("#etHR", body)?.addEventListener("click", async () => {
         if (!(await confirmSheet({ title: "Einträge ersetzen?", message: `Alle ${d.shifts.length} vorhandenen Dienste werden gelöscht und durch den Henri-Export ersetzt.`, action: "Ersetzen" }))) return;
-        const keep = ETB.load().settings; ETB.d = ETB_EMPTY(); ETB.d.settings = keep; ETB.d.shifts = h.shifts; ETB.d.missions = h.missions; ETB.save(); done();
+        const keep = ETB.load().settings; ETB.d = ETB_EMPTY(); ETB.d.settings = keep; ETB.d.shifts = h.shifts; ETB.d.missions = h.missions; ETB.save(); done(`${h.shifts.length} Dienste und ${h.missions.length} Einsätze aus Henri übernommen`);
       });
     },
   });

@@ -1686,13 +1686,18 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v21";
+const APP_VERSION = "v22";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal
    Bei neuer Version: APP_VERSION erhöhen und oben in CHANGELOG eintragen.
    ===================================================================== */
 const CHANGELOG = [
+  { v: "v22", date: "23.12.2026", items: [
+    "Einsatztagebuch: Tags sind überall antippbar und zeigen alle Einsätze mit diesem Tag über alle Jahre",
+    "Einsatztagebuch: Die Auswertung lässt sich nach Tags filtern",
+    "Einsatztagebuch: Beim erneuten Import werden vorhandene Dienste erkannt – wahlweise nur Neues hinzufügen oder Vorhandenes aktualisieren. Tags bleiben dabei erhalten",
+  ] },
   { v: "v21", date: "21.12.2026", items: [
     "Einstellungen aufgeräumt: vier Unterpunkte – Funktionen und Design, Kliniken und IVENA, Daten teilen und sichern, Über und Rückmeldung",
     "Fehler behoben: „Alles zurücksetzen“ löscht das Einsatztagebuch nicht mehr mit",
