@@ -1,6 +1,6 @@
 "use strict";
 /* =====================================================================
-   EINSATZTAGEBUCH (Alpha) – Dienste, Einsätze, Highlights, Statistik
+   EINSATZTAGEBUCH – Dienste, Einsätze, Highlights, Statistik
    Eigener Nachbau der Kernfunktionen von Henri, im RD-Pocket-Stil.
    Daten nur lokal (localStorage, Schlüssel „etb“), Backup als Datei.
    Wird nach app.js geladen und nutzt dessen Helfer (store, h, esc, pushPage …).
@@ -150,7 +150,7 @@ function renderEtb(p) {
     { icon: EI.more, aria: "Einsatztagebuch-Einstellungen", onClick: () => pushPage(etSettingsPage, detailNav("Einstellungen", "Einsätze")) },
   ]));
   ETB.load();
-  p.innerHTML = `<h1 class="large-title">Einsätze <span class="dev-tag">Alpha</span></h1>`;
+  p.innerHTML = `<h1 class="large-title">Einsätze</h1>`;
   const body = h(`<div></div>`);
   const seg = segmented([["home", "Jahr"], ["shifts", "Dienste"], ["hl", "Gemerkt"], ["stats", "Auswertung"]], etUi.seg, (k) => { etUi.seg = k; swapBody(body, draw); });
   const draw = (b) => {

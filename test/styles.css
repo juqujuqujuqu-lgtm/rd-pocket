@@ -516,7 +516,7 @@ input[type=range].ios::-moz-range-thumb { width: 2.4rem; height: 1.6rem; border:
 .cap-row.no .t, .cap-row.unk .t { color: var(--label-2); }
 .cap-row.unk .cap-sym { background: transparent; color: var(--label-3); box-shadow: inset 0 0 0 1.5px var(--label-3); }
 
-/* ============ Einsatztagebuch (Alpha) ============ */
+/* ============ Einsatztagebuch ============ */
 :root { --et-red-text: #ff6961; }
 :root[data-theme="light"] { --et-red-text: #d70015; }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --et-red-text: #d70015; } }
