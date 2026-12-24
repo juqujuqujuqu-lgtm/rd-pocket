@@ -441,7 +441,7 @@ function askText({ title, label = "Name", value = "", placeholder = "", confirmL
 /* =====================================================================
    KATEGORIEN-LISTEN: Nummern & Schlüsselcodes (gleicher Aufbau)
    ===================================================================== */
-const telHref = (n) => "tel:" + n.replace(/[^\d+]/g, "");
+const telHref = (n) => "tel:" + String(n).replace(/[^\d+]/g, "");
 const HANDLE = '<span class="handle" aria-label="Verschieben"><svg viewBox="0 0 24 24"><path d="M4 8h16M4 12h16M4 16h16"/></svg></span>';
 
 const LIST_CFG = {
@@ -889,8 +889,8 @@ const pzcCode = () => { const a = pzcAgeStr(); return pzc.rmi && a && pzc.urg ? 
 const savePzc = () => store.set("pzc", pzc);
 const regionName = () => (IVENA_REGIONS.find(([id]) => id === config.region) || [0, "Hessen"])[1];
 function ivenaUrl(code) {
-  const r = `anonymous_oe%5B%5D=${config.region}`;
-  return code ? `${IVENA_BASE}?si=&auswahl_ueber_pzc=1&pzc=${code}&${r}` : `${IVENA_BASE}?${r}`;
+  const r = `anonymous_oe%5B%5D=${impRegion(config.region)}`;
+  return code ? `${IVENA_BASE}?si=&auswahl_ueber_pzc=1&pzc=${encodeURIComponent(code)}&${r}` : `${IVENA_BASE}?${r}`;
 }
 function rememberPzc() {
   const c = pzcCode(); if (!c) return;
@@ -950,7 +950,7 @@ function renderPzcBuilder(el) {
     }
   };
   const drawRecent = () => {
-    $("#recentWrap", el).innerHTML = recentPzc.length ? `<div class="section-header">Zuletzt verwendet</div><div class="chips">${recentPzc.map((c) => `<button class="chip mono" data-recent="${c}">${c.slice(0, 3)} ${c.slice(3, 5)} ${c[5]}</button>`).join("")}</div>` : "";
+    $("#recentWrap", el).innerHTML = recentPzc.length ? `<div class="section-header">Zuletzt verwendet</div><div class="chips">${recentPzc.map((c) => `<button class="chip mono" data-recent="${esc(c)}">${esc(c.slice(0, 3))} ${esc(c.slice(3, 5))} ${esc(c[5])}</button>`).join("")}</div>` : "";
     $$("[data-recent]", el).forEach((b) => b.addEventListener("click", () => {
       const c = b.dataset.recent; pzc.rmi = Number(c.slice(0, 3)); const a = c.slice(3, 5);
       pzc.infant = a === "00"; pzc.age = pzc.infant ? "" : String(Number(a)); pzc.urg = Number(c[5]);
@@ -1029,7 +1029,7 @@ function hospTags(x) {
     return `<span class="htag">${t}</span>`;
   }).join("");
 }
-const mapsUrl = (x) => `https://maps.apple.com/?daddr=${x.lat},${x.lon}&dirflg=d`;
+const mapsUrl = (x) => `https://maps.apple.com/?daddr=${Number(x.lat)},${Number(x.lon)}&dirflg=d`;
 function renderKlinik(el) {
   const code = pzcCode(), info = pzc.rmi ? rmiLookup.get(pzc.rmi) : null;
   const route = lastRoute && lastRoute.n === hospitals.length ? lastRoute : null;
@@ -1631,11 +1631,11 @@ function openSettings() {
             const what = hasCodes ? "Deine Schlüsselcodes werden" : "Deine Nummern und Kliniken werden";
             if (!(await confirmSheet({ title: "Daten übernehmen?", message: `${what} durch die eingefügten Daten ersetzt.`, action: "Ersetzen" }))) return;
             if (hasNum) {
-              const L = LISTS.nummern; L.items = d.contacts; L.groups = Array.isArray(d.groups) ? d.groups : [...CONTACT_GROUPS]; L.save();
-              if (Array.isArray(d.hospitals)) { hospitals = d.hospitals; lastRoute = null; lastSosi = null; } if (d.region) config.region = d.region;
+              const L = LISTS.nummern; L.items = impList(d.contacts, impContact); L.groups = Array.isArray(d.groups) ? impStrList(d.groups, 100) : [...CONTACT_GROUPS]; L.save();
+              if (Array.isArray(d.hospitals)) { hospitals = impList(d.hospitals, impHospital); lastRoute = null; lastSosi = null; } if (d.region) config.region = impRegion(d.region);
               store.set("hospitalsV2", hospitals); store.set("config", config);
             }
-            if (hasCodes) { const L = LISTS.codes; L.items = d.codes; L.groups = Array.isArray(d.codeGroups) ? d.codeGroups : []; L.save(); }
+            if (hasCodes) { const L = LISTS.codes; L.items = impList(d.codes, impCode); L.groups = Array.isArray(d.codeGroups) ? impStrList(d.codeGroups, 100) : []; L.save(); }
             toast("Übernommen"); draw(); showTab(ui.tab, { animate: false });
           } catch { toast("Keine gültigen RD-Pocket-Daten"); }
         });
@@ -1650,6 +1650,68 @@ function openSettings() {
       draw();
     },
   });
+}
+
+/* =====================================================================
+   IMPORT-PRÜFUNG – fremde Daten nie ungeprüft übernehmen
+   Jede Sicherung oder eingefügte Datei kann präpariert sein. Jeder Eintrag wird
+   auf die erwarteten Typen gebracht (Text bleibt Text, Zahl bleibt Zahl). Was nicht
+   passt, fällt weg. Texte werden bei der Anzeige ohnehin mit esc() maskiert.
+   ===================================================================== */
+const impObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const impStr = (v, max = 2000) => (typeof v === "string" || typeof v === "number" ? String(v).slice(0, max) : "");
+const impNum = (v) => { const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v.replace(",", ".")) : NaN; return Number.isFinite(n) ? n : null; };
+const impStrList = (a, max = 200) => (Array.isArray(a) ? a.map((x) => impStr(x, max).trim()).filter(Boolean) : []);
+/* Werte ohne eigene Prüfung (Rechner-Eingaben, zuletzt genutzt …): nur Zahlen, Wahrheitswerte
+   und kurze Texte ohne HTML-Sonderzeichen – damit kann nichts in die Anzeige ausbrechen */
+function impPlain(v, depth = 0) {
+  if (v == null || typeof v === "boolean") return true;
+  if (typeof v === "number") return Number.isFinite(v);
+  if (typeof v === "string") return v.length <= 300 && !/[<>"'`&\\]/.test(v);
+  if (depth > 3) return false;
+  if (Array.isArray(v)) return v.length <= 500 && v.every((x) => impPlain(x, depth + 1));
+  return impObj(v) && Object.keys(v).length <= 100 && Object.entries(v).every(([k, x]) => /^\w{1,40}$/.test(k) && impPlain(x, depth + 1));
+}
+/* Unbekannte Zusatzfelder eines Eintrags nur behalten, wenn sie harmlos sind */
+const impKeep = (o) => Object.fromEntries(Object.entries(o).filter(([k, v]) => /^\w{1,40}$/.test(k) && impPlain(v)));
+const impContact = (c) => ({ ...impKeep(c), group: impStr(c.group, 100), name: impStr(c.name, 200), number: impStr(c.number, 60), note: impStr(c.note, 500) });
+const impCode = (c) => ({ ...impKeep(c), group: impStr(c.group, 100), name: impStr(c.name, 200), code: impStr(c.code, 100), note: impStr(c.note, 500) });
+function impHospital(x) {
+  const lat = impNum(x.lat), lon = impNum(x.lon);
+  if (lat == null || lon == null || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return { ...impKeep(x), name: impStr(x.name, 200), city: impStr(x.city, 200), lat, lon, ...(x.note ? { note: impStr(x.note, 500) } : {}) };
+}
+const impList = (a, fn) => (Array.isArray(a) ? a.filter(impObj).map(fn).filter(Boolean) : []);
+const impRegion = (r) => (IVENA_REGIONS.some(([id]) => id === Number(r)) ? Number(r) : 144001);
+function impConfig(c) {
+  const o = impKeep(c);
+  o.theme = ["auto", "dark", "light"].includes(c.theme) ? c.theme : "auto";
+  o.region = impRegion(c.region);
+  ["noStats", "etbBeta", "devSosi"].forEach((k) => { if (k in c) o[k] = c[k] === true; });
+  if (Array.isArray(c.hiddenTabs)) o.hiddenTabs = c.hiddenTabs.filter((t) => TABS.includes(t));
+  return o;
+}
+function impPzc(p) {
+  const urg = Number(p.urg), rmi = Number(p.rmi);
+  return { rmi: rmiLookup.has(rmi) ? rmi : null, age: /^\d{1,2}$/.test(String(p.age ?? "")) ? String(p.age) : "", infant: p.infant === true, urg: [1, 2, 3].includes(urg) ? urg : null };
+}
+/* Komplettsicherung: jeder Bereich mit eigener Prüfung, alles Übrige nur wenn harmlos */
+function impAllData(d) {
+  const out = {};
+  for (const [k, v] of Object.entries(d)) {
+    if (!/^\w{1,40}$/.test(k) || ALL_SKIP.includes(k)) continue;
+    if (k === "contacts") out[k] = impList(v, impContact);
+    else if (k === "codes") out[k] = impList(v, impCode);
+    else if (k === "hospitalsV2") out[k] = impList(v, impHospital);
+    else if (k === "groups" || k === "codeGroups") out[k] = impStrList(v, 100);
+    else if (k === "config") out[k] = impConfig(v);
+    else if (k === "etb") out[k] = etCleanData(v);
+    else if (k === "pzc") out[k] = impPzc(impObj(v) ? v : {});
+    else if (k === "recentPzc") out[k] = (Array.isArray(v) ? v : []).filter((c) => typeof c === "string" && /^\d{6}$/.test(c)).slice(0, 20);
+    else if (k === "fbName") out[k] = impStr(v, 100);
+    else if (impPlain(v)) out[k] = v;
+  }
+  return out;
 }
 
 /* =====================================================================
@@ -1691,7 +1753,7 @@ function allParse(text) {
     && ["groups", "codeGroups"].every((k) => d[k] == null || (Array.isArray(d[k]) && d[k].every((g) => typeof g === "string")))
     && (d.config == null || isObj(d.config)) && (d.etb == null || (isObj(d.etb) && list(d.etb.shifts) && list(d.etb.missions)));
   if (!ok) throw new Error("Die Sicherung ist beschädigt oder unvollständig");
-  return o;
+  return { ...o, data: impAllData(d) };
 }
 /* Ersetzt alle Daten. Klappt das Speichern nicht ganz, wird der alte Stand wiederhergestellt. */
 function allApply(data) {
@@ -1849,7 +1911,7 @@ function renderHospital(p, index, refreshList) {
 /* =====================================================================
    WILLKOMMENSSEITE – erscheint einmal pro Gerät beim ersten Öffnen
    ===================================================================== */
-const APP_VERSION = "v26";
+const APP_VERSION = "v27";
 
 /* =====================================================================
    NEUIGKEITEN – Banner nach einem Update, erscheint pro Version einmal

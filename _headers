@@ -9,10 +9,10 @@
 /test/index.html
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 
-# Schutzregeln (zuerst nur für die Testseite): Der Browser führt nur Skripte von rd-pocket.de selbst aus und
+# Schutzregeln für echte App und Testseite: Der Browser führt nur Skripte von rd-pocket.de selbst aus und
 # schickt Daten nur an die bekannten Dienste (Routing, Statistik). Eingeschleuster Code läuft dann nicht.
 # HSTS: der Browser ruft rd-pocket.de künftig nur noch verschlüsselt auf (gilt für die ganze Domain).
-/test/*
+/*
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://rd-pocket.goatcounter.com; connect-src 'self' https://routing.openstreetmap.de https://router.project-osrm.org; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   Strict-Transport-Security: max-age=31536000
   X-Frame-Options: DENY
