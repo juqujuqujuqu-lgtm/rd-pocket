@@ -98,7 +98,7 @@ const etNight = (s) => { const H = etDate(s.start).getHours(); return H >= 17 ||
 const WD = ["So.", "Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa."], WDL = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
 const MON = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 const etDay = (s) => etDate(s).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
-const etTime = (s) => String(s).split("T")[1] || "";
+const etTime = (s) => esc(String(s).split("T")[1] || "");
 const etNum = (x, d = 0) => Number(x || 0).toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d });
 const etEuro = (c) => (c / 100).toLocaleString("de-DE", { style: "currency", currency: "EUR" });
 const etMyTip = (m, shift) => (m.tipMode === "total" ? (m.tipCents || 0) / (1 + (shift?.colleagues?.length || 0)) : m.tipCents || 0);
@@ -117,7 +117,7 @@ function etShiftRow(s) {
   const ms = ETB.missionsOf(s.id), em = ms.filter((m) => m.emergency).length, dt = etDate(s.start), night = etNight(s);
   const sub = [s.unit, s.location].filter(Boolean).map(esc).join(" · ");
   return `<div class="cell tappable et-shift" data-shift="${esc(s.id)}" role="button" aria-label="${night ? "Nachtdienst" : "Tagdienst"} ${etDay(s.start)}, ${ms.length} Einsätze, ${etNum(etHours(s), 1)} Stunden">
-    <div class="et-cal${night ? " night" : ""}"><span>${WD[dt.getDay()].replace(".", "")}</span><b>${dt.getDate()}</b><span>${MON3[dt.getMonth()]}</span></div>
+    <div class="et-cal${night ? " night" : ""}"><span>${(WD[dt.getDay()] || "").replace(".", "")}</span><b>${dt.getDate() || "?"}</b><span>${MON3[dt.getMonth()] || ""}</span></div>
     <div class="grow"><div class="t">${night ? EI.moon : EI.sun}<span>${etTime(s.start)}–${etTime(s.end)}</span><span class="et-dur">${etNum(etHours(s), 1)} h</span></div>
       ${sub ? `<div class="s">${sub}</div>` : ""}</div>
     <div class="et-count-badge${ms.length ? "" : " zero"}"><b>${ms.length}</b>${em ? `<span class="em">${em} NF</span>` : ""}</div>
@@ -387,7 +387,7 @@ function etShiftDetail(p, id) {
   const dt = etDate(s.start), night = etNight(s);
   p.innerHTML = `
     <div class="et-dhero${night ? " night" : ""}">
-      <div class="et-cal big${night ? " night" : ""}"><span>${WD[dt.getDay()].replace(".", "")}</span><b>${dt.getDate()}</b><span>${MON3[dt.getMonth()]}</span></div>
+      <div class="et-cal big${night ? " night" : ""}"><span>${(WD[dt.getDay()] || "").replace(".", "")}</span><b>${dt.getDate() || "?"}</b><span>${MON3[dt.getMonth()] || ""}</span></div>
       <div class="grow">
         <div class="et-dhero-k">${night ? EI.moon + "Nachtdienst" : EI.sun + "Tagdienst"}</div>
         <div class="et-dhero-t">${etTime(s.start)}–${etTime(s.end)}${sameDay ? "" : "<sup>+1</sup>"}</div>
@@ -406,7 +406,7 @@ function etShiftDetail(p, id) {
       ${ms.map((m, i) => `<div class="cell tappable et-mission${m.emergency ? " is-em" : ""}" data-m="${esc(m.id)}">
         <span class="et-mnum">${i + 1}</span>
         <div class="grow"><div class="t">${esc(m.keyword)}</div><div class="s">${[m.emergency ? '<span class="et-tag em">Notfall</span>' : '<span class="et-tag">' + ET_NN + '</span>', etTagChips(m.tags), tips && m.tipCents ? etEuro(m.tipCents) + (m.tipMode === "total" ? " gesamt" : " p. P.") : "", esc(m.note)].filter(Boolean).join(" ")}</div></div>
-        <button class="et-star ${m.highlight ? "on" : ""}" data-star="${esc(m.id)}" aria-pressed="${m.highlight}" aria-label="Merken">${EI.star}</button></div>`).join("")}
+        <button class="et-star ${m.highlight ? "on" : ""}" data-star="${esc(m.id)}" aria-pressed="${m.highlight ? "true" : "false"}" aria-label="Merken">${EI.star}</button></div>`).join("")}
       <div class="cell tappable et-addm" id="etAddM">${ICON.plus}<span class="grow t">Einsatz hinzufügen</span></div>
     </div>`;
   etBindTagChips(p, "Dienst");
@@ -685,13 +685,15 @@ async function etBackupSave() {
 function etBackupRestore(text) {
   let obj; try { obj = JSON.parse(text); } catch { return toast("Das ist keine gültige Backup-Datei"); }
   if (obj?.app === ALL_APP) return toast("Das ist eine Komplettsicherung – bitte unter Einstellungen → Daten teilen und sichern übernehmen", 4000);
-  const data = obj && obj.data && Array.isArray(obj.data.shifts) ? obj.data : obj && Array.isArray(obj.shifts) ? obj : null;
-  if (!data) return toast("Kein Einsatztagebuch-Backup erkannt");
+  const raw = obj && obj.data && Array.isArray(obj.data.shifts) ? obj.data : obj && Array.isArray(obj.shifts) ? obj : null;
+  if (!raw) return toast("Kein Einsatztagebuch-Backup erkannt");
+  const data = etCleanData(raw), dropped = raw.shifts.length - data.shifts.length;
+  if (raw.shifts.length && !data.shifts.length) return toast("Das Backup enthält keine gültigen Dienste", 4000);
   const nS = data.shifts.length, nM = (data.missions || []).length;
   openSheet({
     title: "Backup wiederherstellen",
     build: (body, api) => {
-      body.innerHTML = `<p class="wc-text" style="margin:.5rem .25rem 1rem">Das Backup enthält <b>${nS} Dienste</b> und <b>${nM} Einsätze</b>${obj.exported ? ` (gesichert am ${new Date(obj.exported).toLocaleDateString("de-DE")})` : ""}.</p>
+      body.innerHTML = `<p class="wc-text" style="margin:.5rem .25rem 1rem">Das Backup enthält <b>${nS} Dienste</b> und <b>${nM} Einsätze</b>${obj.exported && !isNaN(Date.parse(obj.exported)) ? ` (gesichert am ${new Date(obj.exported).toLocaleDateString("de-DE")})` : ""}.${dropped ? ` ${dropped} ${dropped === 1 ? "Dienst ist" : "Dienste sind"} beschädigt und ${dropped === 1 ? "wird" : "werden"} übersprungen.` : ""}</p>
         <button class="btn filled block" id="etMerge">Zusammenführen</button>
         <p class="section-footer" style="margin-bottom:1rem">Fügt fehlende Einträge hinzu, vorhandene bleiben erhalten (bei gleichen Einträgen gilt der neuere).</p>
         <button class="btn tinted-red block" id="etReplace">Alles ersetzen</button>
@@ -705,6 +707,32 @@ function etBackupRestore(text) {
     },
   });
 }
+/* Fremdes Backup prüfen: nur Einträge mit gültigen Zeiten, jedes Feld im erwarteten Typ
+   (Prüf-Helfer impStr, impKeep … stehen in app.js unter IMPORT-PRÜFUNG) */
+const ET_DT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+const etValidDT = (v) => typeof v === "string" && ET_DT_RE.test(v) && !isNaN(etDate(v));
+function etCleanData(data) {
+  const src = impObj(data) ? data : {}, ts = (v) => impStr(v, 40);
+  const henri = (x) => ({ ...(x.henri === true ? { henri: true } : {}), ...(x.henriId != null ? { henriId: impStr(x.henriId, 100) } : {}) });
+  const shifts = (Array.isArray(src.shifts) ? src.shifts : []).filter(impObj).filter((s) => etValidDT(s.start) && etValidDT(s.end)).map((s) => ({
+    ...impKeep(s), id: impStr(s.id, 100) || ETB.uid(), start: s.start, end: s.end, location: impStr(s.location, 200), unit: impStr(s.unit, 200),
+    colleagues: impStrList(s.colleagues), note: impStr(s.note, 500), created: ts(s.created), updated: ts(s.updated), ...henri(s),
+  }));
+  const ids = new Set(shifts.map((s) => s.id));
+  const missions = (Array.isArray(src.missions) ? src.missions : []).filter(impObj).filter((m) => ids.has(impStr(m.shiftId, 100))).map((m) => ({
+    ...impKeep(m), id: impStr(m.id, 100) || ETB.uid(), shiftId: impStr(m.shiftId, 100), keyword: impStr(m.keyword, 200), emergency: m.emergency === true,
+    highlight: m.highlight === true, tags: etCleanTags(impStrList(m.tags, 30)), tipCents: Math.max(0, Math.round(impNum(m.tipCents) || 0)),
+    tipMode: m.tipMode === "total" ? "total" : "perColleague", order: impNum(m.order) ?? 0, note: impStr(m.note, 500), created: ts(m.created), updated: ts(m.updated), ...henri(m),
+  }));
+  const sg = impObj(src.sugg) ? src.sugg : {}, kinds = (o, fn) => Object.fromEntries(Object.entries(impObj(o) ? o : {}).filter(([k]) => /^\w{1,40}$/.test(k)).map(([k, a]) => [k, fn(a)]));
+  const sugg = {
+    extra: kinds(sg.extra, (a) => (Array.isArray(a) ? a : []).filter(impObj).map((x) => ({ t: impStr(x.t, 200), ...(typeof x.em === "boolean" ? { em: x.em } : {}) })).filter((x) => x.t)),
+    hidden: kinds(sg.hidden, (a) => impStrList(a)),
+  };
+  const st = impObj(src.settings) ? src.settings : {};
+  const settings = { tips: st.tips !== false, lastBackup: st.lastBackup ? ts(st.lastBackup) : null, lastChange: st.lastChange ? ts(st.lastChange) : null };
+  return { v: 1, shifts, missions, sugg, settings };
+}
 function etMerge(data) {
   const d = ETB.load();
   const merge = (cur, inc) => { const m = new Map(cur.map((x) => [x.id, x])); (inc || []).forEach((x) => { const o = m.get(x.id); if (!o || (x.updated || "") > (o.updated || "")) m.set(x.id, x); }); return [...m.values()]; };
@@ -715,7 +743,8 @@ function etMerge(data) {
   ETB.save();
 }
 function etExportCSV() {
-  const d = ETB.load(), q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  // Felder, die mit = + - @ beginnen, würden Excel/Numbers als Formel ausführen → mit ' entschärfen (Zahlen wie -5 bleiben)
+  const d = ETB.load(), q = (v) => { let x = String(v ?? ""); if (/^[=+\-@\t\r]/.test(x) && !/^-?\d+([.,]\d+)?$/.test(x)) x = "'" + x; return `"${x.replace(/"/g, '""')}"`; };
   const rows = [["Dienstbeginn", "Dienstende", "Dauer (h)", "Ort", "Einsatzmittel", "Kollegen", "Stichwort", "Art", "Tags", "Gemerkt", "Trinkgeld (€)", "Trinkgeld-Art", "Notiz Einsatz", "Notiz Dienst"]];
   [...d.shifts].sort((a, c) => a.start.localeCompare(c.start)).forEach((s) => {
     const ms = ETB.missionsOf(s.id), base = [s.start.replace("T", " "), s.end.replace("T", " "), etNum(etHours(s), 2), s.location, s.unit, (s.colleagues || []).join(", ")];
